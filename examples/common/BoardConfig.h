@@ -54,6 +54,21 @@ static constexpr uint8_t LDC_I2C_ADDRESS = LDC161X_EXAMPLE_I2C_ADDRESS;
 /// @brief Example default LDC channel count. Override with build flags for LDC1612.
 static constexpr uint8_t LDC_CHANNEL_COUNT = LDC161X_EXAMPLE_CHANNEL_COUNT;
 
+#ifndef LDC161X_EXAMPLE_LIKAL_HEAD
+#define LDC161X_EXAMPLE_LIKAL_HEAD 0
+#endif
+
+/// @brief Select the Likal_coils head profile instead of the generic
+/// placeholder profile: LDC1612 at 0x2A, main coil on CH0, reference coil on
+/// CH1, external 24 MHz oscillator on CLKIN. Enabled by the esp32s3_likal_head
+/// PlatformIO environment.
+static constexpr bool LIKAL_HEAD_PROFILE = LDC161X_EXAMPLE_LIKAL_HEAD != 0;
+
+static_assert(!LIKAL_HEAD_PROFILE ||
+                  (LDC161X_EXAMPLE_CHANNEL_COUNT == 2 &&
+                   LDC161X_EXAMPLE_I2C_ADDRESS == 0x2A),
+              "Likal_coils head profile is an LDC1612 strapped to 0x2A");
+
 static_assert(LDC_I2C_ADDRESS == 0x2A || LDC_I2C_ADDRESS == 0x2B,
               "LDC example address must be 0x2A or 0x2B");
 static_assert(LDC_CHANNEL_COUNT == 2 || LDC_CHANNEL_COUNT == 4,

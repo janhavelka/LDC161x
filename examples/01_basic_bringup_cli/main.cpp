@@ -110,6 +110,35 @@ LDC161x::Status arduinoI2cRecover(void* user) {
   return esp32_i2c::recover(*context);
 }
 
+/// Likal_coils head (KiCAD/Likal_coils, docs/FIRMWARE_INTEGRATION.md): LDC1612
+/// U1 with the main coil L1 on CH0 and the reference coil L2 on CH1, each
+/// 16+16 turns with a 300 pF C0G tank, and X1 (ECS-3225MV, 24 MHz) on CLKIN
+/// through the factory JP1/JP2 bridges. Both channels are scanned in
+/// sequence. fREF = 24 MHz / 1 is below the 40 MHz multi-channel limit and
+/// FIN_DIVIDER = 1 keeps sensors below fREF / 4 = 6 MHz. RCOUNT 6000 gives
+/// (16 * 6000 + 4) / 24 MHz = 4.000 ms per channel; SETTLECOUNT 150 gives
+/// 100 us. The sensor bounds and drive code are bench values for coils in
+/// free air and must be re-derived for a mounted head.
+void applyLikalHeadProfile(LDC161x::Config& cfg) {
+  cfg.channels = LDC161x::channelBit(LDC161x::Channel::CH0) |
+                 LDC161x::channelBit(LDC161x::Channel::CH1);
+  cfg.referenceClock =
+      LDC161x::ReferenceClock{LDC161x::RefClkSrc::EXTERNAL_CLOCK, 24000000U, 50U};
+  cfg.mode = LDC161x::OperatingMode::MULTI_CHANNEL_SEQUENTIAL;
+  cfg.rrSequence = LDC161x::RRSequence::CH0_CH1;
+  cfg.activeChannel = LDC161x::Channel::NONE;
+  for (uint8_t channel = 0; channel < 2U; ++channel) {
+    cfg.channel[channel].rcount = 6000;
+    cfg.channel[channel].settleCount = 150;
+    cfg.channel[channel].finDivider = 1;
+    cfg.channel[channel].frefDivider = 1;
+    cfg.channel[channel].offset = 0x0000;
+    cfg.channel[channel].driveCurrentCode = 17;
+    cfg.channel[channel].expectedSensorMinHz = 1500000;
+    cfg.channel[channel].expectedSensorMaxHz = 5500000;
+  }
+}
+
 LDC161x::Config makeDefaultConfig(void* user) {
   auto* context = static_cast<esp32_i2c::Context*>(user);
   LDC161x::Config cfg;
@@ -148,6 +177,10 @@ LDC161x::Config makeDefaultConfig(void* user) {
   cfg.channel[0].expectedSensorMinHz = 100000;
   cfg.channel[0].expectedSensorMaxHz = 5000000;
   cfg.errorReporting = LDC161x::ErrorReporting::all();
+
+  if (board::LIKAL_HEAD_PROFILE) {
+    applyLikalHeadProfile(cfg);
+  }
 
   if (board::INTB_PIN >= 0) {
     cfg.intbAsserted = esp32_i2c::intbAsserted;
