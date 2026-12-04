@@ -19,8 +19,19 @@ both maintained targets. `esp32s3_likal_head` is an opt-in bench profile for an
 ESP32-S3 with a Likal_coils sensor head: LDC1612 at `0x2A`, main coil on CH0,
 reference coil on CH1, both scanned in sequence, and the head's 24 MHz
 oscillator on CLKIN. Its drive code and sensor bounds are free-air bench
-values, not values for a mounted head. It runs the bus at 100 kHz because
-LDC combined reads on the bench board failed at 360 kHz and above. On Linux or macOS, use `pio` in place of the wrapper.
+values, not values for a mounted head. On Linux or macOS, use `pio` in place
+of the wrapper.
+
+The bus runs at 400 kHz on both targets. On ESP32-S3, ESP-IDF holds SDA for
+only 1/8 of the SCL period after each falling clock edge (300 ns at 400 kHz)
+and gives no API to change it. The LDC1612 on the bench board needed about
+350 ns and failed every transaction above 355 kHz. The shared transport in
+`examples/esp32/I2cMasterTransport.cpp` therefore raises the S3 hold time to
+500 ns and the SCL low time to the datasheet's 1.3 us minimum (with margin)
+through a linker wrap of an ESP-IDF HAL function. Both builds pass
+`-Wl,--wrap=_i2c_hal_set_bus_timing`; without it the link fails. An
+application with its own ESP32-S3 bus owner needs the same correction or a
+bus clock of 355 kHz or less.
 Building alone does not flash hardware. For a prepared fixture, add
 `--target upload --upload-port "<port>"` to the selected build command, then
 open its serial monitor at 115200 baud.

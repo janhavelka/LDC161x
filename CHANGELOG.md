@@ -74,6 +74,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so the first acquisition after wake can report stale unread evidence; allow
   one full conversion frame after wake before trusting freshness. The overrun
   (`DATA_LOST`) flag does not detect an overwritten unread conversion.
+- The ESP32 example transport now works at 400 kHz on ESP32-S3. ESP-IDF's
+  new-master driver gives a 300 ns SDA hold and a 1.25 us SCL low time there,
+  and a bench LDC1612 failed every transaction with a hold below about 350 ns.
+  A linker wrap of `_i2c_hal_set_bus_timing` raises the S3 hold to 500 ns and
+  the low time to 1.35 us without changing the nominal SCL period; both example
+  builds pass `-Wl,--wrap=_i2c_hal_set_bus_timing`. The `esp32s3_likal_head`
+  environment returns to the default 400 kHz.
 
 ### Changed
 

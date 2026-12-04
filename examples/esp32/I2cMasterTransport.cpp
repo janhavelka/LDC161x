@@ -4,6 +4,74 @@
 
 #include "esp_err.h"
 #include "esp_timer.h"
+#include "hal/i2c_hal.h"
+#include "hal/i2c_ll.h"
+#include "sdkconfig.h"
+
+// ESP32-S3 Fast-mode bus timing correction (example-only).
+//
+// For every transaction the ESP-IDF new-master driver programs the bus timing
+// through the private HAL function _i2c_hal_set_bus_timing(). On ESP32-S3 it
+// sets the SDA hold time to 1/8 of the SCL period (300 ns at 400 kHz) and the
+// SCL low time to half the period (1.25 us at 400 kHz); the driver API cannot
+// change either. On the 2026-12-04 Likal_coils bench board every LDC1612
+// transaction failed with a hold of 325 ns or less and passed with 350 ns or
+// more, while a TMP117 and an EEPROM on the same bus passed at every setting.
+// The LDC161x datasheet also requires an SCL low time of at least 1.3 us.
+//
+// Every build that compiles this file links with
+// -Wl,--wrap=_i2c_hal_set_bus_timing. The wrapper calls the original function
+// and then, on ESP32-S3 only, raises the SDA hold time to at least 500 ns and
+// the SCL low time to at least 1.35 us. The extra low cycles are taken from
+// the SCL wait-high phase, so the nominal SCL period does not change. Longer
+// values (lower bus speeds) are left alone, and other targets pass through.
+// Building without the linker option, or with an ESP-IDF that renames the
+// function, fails to link instead of silently dropping the correction.
+extern "C" void __real__i2c_hal_set_bus_timing(i2c_hal_context_t* hal,
+                                                int sclFrequencyHz,
+                                                i2c_clock_source_t sourceClock,
+                                                int sourceFrequencyHz);
+
+extern "C" void __wrap__i2c_hal_set_bus_timing(i2c_hal_context_t* hal,
+                                                int sclFrequencyHz,
+                                                i2c_clock_source_t sourceClock,
+                                                int sourceFrequencyHz) {
+  __real__i2c_hal_set_bus_timing(hal, sclFrequencyHz, sourceClock,
+                                 sourceFrequencyHz);
+#if CONFIG_IDF_TARGET_ESP32S3
+  static constexpr uint32_t MIN_SDA_HOLD_NS = 500U;
+  static constexpr uint32_t MIN_SCL_LOW_NS = 1350U;
+  static constexpr uint32_t MIN_SCL_WAIT_HIGH_CYCLES = 2U;
+  if (hal == nullptr || sclFrequencyHz <= 0 || sourceFrequencyHz <= 0) return;
+  i2c_hal_clk_config_t timing{};
+  i2c_ll_master_cal_bus_clk(static_cast<uint32_t>(sourceFrequencyHz),
+                            static_cast<uint32_t>(sclFrequencyHz), &timing);
+  if (timing.clkm_div == 0U) return;
+  const uint64_t moduleHz =
+      static_cast<uint32_t>(sourceFrequencyHz) / timing.clkm_div;
+  const auto cyclesFor = [moduleHz](uint32_t ns) {
+    return static_cast<uint32_t>((moduleHz * ns + 999999999ULL) /
+                                 1000000000ULL);
+  };
+  bool changed = false;
+  const uint32_t holdCycles = cyclesFor(MIN_SDA_HOLD_NS);
+  if (timing.sda_hold < holdCycles) {
+    timing.sda_hold = static_cast<uint16_t>(holdCycles);
+    changed = true;
+  }
+  const uint32_t lowCycles = cyclesFor(MIN_SCL_LOW_NS);
+  if (timing.scl_low < lowCycles) {
+    const uint32_t extra = lowCycles - timing.scl_low;
+    timing.scl_low = static_cast<uint16_t>(lowCycles);
+    timing.scl_wait_high = static_cast<uint16_t>(
+        timing.scl_wait_high > extra + MIN_SCL_WAIT_HIGH_CYCLES
+            ? timing.scl_wait_high - extra
+            : MIN_SCL_WAIT_HIGH_CYCLES);
+    changed = true;
+  }
+  if (changed) i2c_ll_master_set_bus_timing(hal->dev, &timing);
+#endif
+}
 
 namespace esp32_i2c {
 namespace {

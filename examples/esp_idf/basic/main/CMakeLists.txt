@@ -9,6 +9,11 @@ idf_component_register(
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
 
+# Required by ../../../esp32/I2cMasterTransport.cpp: ESP32-S3 Fast-mode SDA
+# hold and SCL low time correction (see the comment in that file).
+target_link_libraries(${COMPONENT_LIB} INTERFACE
+  "-Wl,--wrap=_i2c_hal_set_bus_timing")
+
 # The HIL transcript must identify the flashed target independently of the host
 # checkout running the parser. A source archive without Git remains explicit
 # "unknown" and cannot produce release-acceptance evidence.
