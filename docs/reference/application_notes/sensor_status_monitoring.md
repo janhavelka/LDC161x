@@ -9,9 +9,15 @@
 - STATUS register bits are **sticky** — cleared by reading STATUS, or by reading the DATAx_MSB register of the error channel; either read also de-asserts INTB (datasheet pp. 26, 47; SNOA959 Table 4, p. 10). SNOA959 p. 5 mentions only the STATUS read. Exception: CHx_UNREADCONV is not sticky.
 - Use INTB reporting **in addition to** STATUS polling to avoid missing errors from multiple channels.
 - Section 2.1, p. 7 says STATUS or DATA reads clear unread-conversion flags.
-  A STATUS readiness read therefore consumes freshness for later acquisition;
-  preserve the first snapshot. In a sequential scan, an earlier channel can
-  be unread before the final channel sets global DRDY.
+  The later datasheet (SNOSCY9A, p. 48) names only the DATAx_MSB read as
+  clearing `UNREADCONVx`, and its STATUS-read clearing list (p. 47) covers the
+  error bits, ERR_CHAN, and INTB only; this library follows the datasheet.
+  Hardware observation (2026-12-04, LDC1612 on an ESP32-S3 bench board, CH0
+  and CH1 sequential): two back-to-back STATUS reads returned `0x404C` then
+  `0x000C`, so DRDY and ERR_CHAN cleared while `UNREADCONV0/1` stayed set. A
+  separate STATUS readiness read still clears error evidence the acquisition
+  would report, so preserve the first snapshot. In a sequential scan, an
+  earlier channel can be unread before the final channel sets global DRDY.
 - DATA_CHx error bits are **not sticky** — cleared by next successful conversion or by reading the register.
 
 ## Summary
@@ -132,7 +138,7 @@ Data readiness can be detected via the DRDY bit in STATUS, the CHx_UNREADCONV bi
 
 ### Recommended Error Handling Strategy
 1. Enable all errors via ERR2INT bits for INTB notification
-2. On INTB assertion, notify the serialized owner. For acquisition, retain the first STATUS snapshot inside the STATUS/DATA/STATUS sequence; a separate readiness read consumes unread flags.
+2. On INTB assertion, notify the serialized owner. For acquisition, retain the first STATUS snapshot inside the STATUS/DATA/STATUS sequence; a separate readiness read clears the latched error bits and ERR_CHAN.
 3. Check ERR_CHAN to identify error source channel
 4. Check individual error bits (ERR_UR, ERR_OR, ERR_WD, ERR_AHE, ERR_ALE, ERR_ZC) to identify error type
 5. Optionally enable ERR2OUT bits to embed error flags in DATA registers for per-read validation

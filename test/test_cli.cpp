@@ -920,19 +920,6 @@ void test_cli_samplerate_requires_ready_fresh_valid_fault_free_in_bounds_samples
   fixture.clearOutput();
   fixture.fake.clearIo();
   fixture.fake.injectConversion(0U, 0x01234567U);
-  fixture.fake.scheduleConversionAfter(3U, 0U, 0x07654321U);
-  cli.processCommand("samplerate 0 1");
-  serviceToIdle(cli, fixture);
-  TEST_ASSERT_TRUE(contains(
-      fixture,
-      "selected=1 valid=1 fresh=1 error=0 overrun=1 within_bounds=1"));
-  TEST_ASSERT_TRUE(contains(fixture, "requested=1 ok=0 fail=1"));
-  TEST_ASSERT_TRUE(contains(fixture, "detail=55"));
-  TEST_ASSERT_TRUE(contains(fixture, "outcome=FAILED"));
-
-  fixture.clearOutput();
-  fixture.fake.clearIo();
-  fixture.fake.injectConversion(0U, 0x01234567U);
   cli.processCommand("samplerate 0 1");
   ++fixture.nowMs;
   TEST_ASSERT_EQUAL_UINT8(
@@ -987,6 +974,45 @@ void test_cli_samplerate_requires_ready_fresh_valid_fault_free_in_bounds_samples
   cli.processCommand("result");
   TEST_ASSERT_TRUE(contains(fixture, "kind=ACQUIRE outcome=FAILED effects="));
   TEST_ASSERT_TRUE(contains(fixture, "detail=-9300"));
+}
+
+void test_cli_samplerate_accepts_coherent_sample_with_overrun_evidence() {
+  CliFixture fixture;
+  LDC161x::LDC161x device;
+  ldc161x_cli::Cli cli(device, fixturePlatform(fixture));
+  TEST_ASSERT_TRUE(device.bind(fixtureConfig(&fixture)).ok());
+  initializeAndWake(cli, device, fixture);
+
+  // A conversion that completes after the DATA0 MSB/LSB read sets UNREADCONV0
+  // in STATUS-after. The pair already read is coherent and current, so the
+  // sample is reported as overrun and accepted.
+  fixture.clearOutput();
+  fixture.fake.clearIo();
+  fixture.fake.injectConversion(0U, 0x01234567U);
+  fixture.fake.scheduleConversionAfter(3U, 0U, 0x07654321U);
+  cli.processCommand("samplerate 0 1");
+  serviceToIdle(cli, fixture);
+  TEST_ASSERT_TRUE(contains(
+      fixture,
+      "selected=1 valid=1 fresh=1 error=0 overrun=1 within_bounds=1"));
+  TEST_ASSERT_TRUE(contains(fixture, "requested=1 ok=1 fail=0"));
+  TEST_ASSERT_TRUE(contains(fixture, "outcome=SUCCESS code=0"));
+
+  // A sample rejected for another reason still reports overrun as detail bit
+  // 0x10: selected 0x01 | valid 0x02 | fresh 0x04 | overrun 0x10 = 23.
+  fixture.clearOutput();
+  fixture.fake.clearIo();
+  fixture.fake.injectConversion(0U, 1U);
+  fixture.fake.scheduleConversionAfter(3U, 0U, 1U);
+  cli.processCommand("samplerate 0 1");
+  serviceToIdle(cli, fixture);
+  TEST_ASSERT_TRUE(contains(
+      fixture,
+      "selected=1 valid=1 fresh=1 error=0 overrun=1 within_bounds=0"));
+  TEST_ASSERT_TRUE(contains(fixture, "frequency outside configured bounds"));
+  TEST_ASSERT_TRUE(contains(fixture, "detail=23"));
+  TEST_ASSERT_TRUE(contains(fixture, "requested=1 ok=0 fail=1"));
+  TEST_ASSERT_TRUE(contains(fixture, "outcome=FAILED"));
 }
 
 void test_cli_samplerate_owns_readiness_and_preserves_one_deadline() {
@@ -1258,6 +1284,7 @@ void registerLdc161xCliTests() {
   RUN_TEST(test_cli_lifecycle_recovery_cancellation_failure_and_cached_result_paths);
   RUN_TEST(test_cli_dump_verify_selftest_sampling_stress_soak_and_failures);
   RUN_TEST(test_cli_samplerate_requires_ready_fresh_valid_fault_free_in_bounds_samples);
+  RUN_TEST(test_cli_samplerate_accepts_coherent_sample_with_overrun_evidence);
   RUN_TEST(test_cli_samplerate_owns_readiness_and_preserves_one_deadline);
   RUN_TEST(test_cli_samplerate_accepts_fresh_channel_before_scan_drdy);
   RUN_TEST(test_cli_session_cancel_and_deadline_keep_terminal_outcome);

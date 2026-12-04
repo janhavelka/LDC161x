@@ -43,13 +43,15 @@ Source: datasheet, p. 29.
 Source: datasheet, pp. 25-26.
 
 Reading `STATUS` clears error status bits and `ERR_CHAN`, and deasserts `INTB`.
-It also clears all `UNREADCONVx` flags after returning their snapshot:
+Source: datasheet, p. 47. The datasheet does not list `UNREADCONVx` among the
+bits a STATUS read clears; reading `DATAx_MSB` clears the matching
+`UNREADCONVx` flag and latches the matching LSB. Source: datasheet, p. 48.
 [SNOA959 section 2.1, p. 7](https://www.ti.com/lit/an/snoa959/snoa959.pdf)
-explicitly names both STATUS and DATA reads as clearing unread evidence.
-Do not poll STATUS and then expect another STATUS read to retain freshness
-for the same conversion.
-Reading `DATAx_MSB` also affects the relevant data-ready/unread-conversion
-state. Source: datasheet, pp. 25-26, 47.
+names both STATUS and DATA reads as clearing unread evidence; this library follows
+the later datasheet. A separate STATUS poll still clears error evidence that
+the next acquisition's STATUS snapshot would otherwise report.
+Entering sleep clears the DATA registers (datasheet, p. 47); the datasheet does
+not state that sleep clears `UNREADCONVx`.
 
 ## ERROR_CONFIG and INTB
 

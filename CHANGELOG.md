@@ -62,6 +62,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changelog link definition, moved the `[Unreleased]` comparison base to
   `v3.2.0`, and restated the release/HIL prose so it describes `3.2.0` as
   published rather than pending publication.
+- The diagnostic `samplerate` session in both CLIs no longer rejects a sample
+  only because its overrun bit is set. Overrun means a newer conversion
+  completed after the coherent DATA MSB/LSB read; it is still printed and
+  still sets detail bit `0x10` when another condition rejects the sample. The
+  HIL runner accepts `overrun=1` in per-sample samplerate records.
+- Corrected public and integration documentation against the datasheet: a
+  STATUS read clears the latched error bits and `ERR_CHAN` and de-asserts INTB
+  but does not clear `UNREADCONVx`, which a `DATAx_MSB` read clears. Sleep
+  clears DATA, but the datasheet does not state that it clears `UNREADCONVx`,
+  so the first acquisition after wake can report stale unread evidence; allow
+  one full conversion frame after wake before trusting freshness. The overrun
+  (`DATA_LOST`) flag does not detect an overwritten unread conversion.
 
 ### Changed
 

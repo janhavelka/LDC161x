@@ -132,13 +132,19 @@ full initialization, is the simple isolated design pattern to qualify.
   at that boundary.
 - Reading `DATAx_MSB` latches its corresponding LSB, consumes
   `UNREADCONVx`, and can clear the channel's latched error/INTB evidence.
-  Reading STATUS captures then clears sticky status/INTB evidence and all
-  unread-conversion flags, including unselected channels. Production
-  acquisition therefore preserves a STATUS snapshot before any DATA read and
-  reports a later STATUS comparison for data-loss detection.
-- Entering sleep clears DATA, unread/error status, and INTB evidence. Treat it
+  Reading STATUS captures then clears the latched error bits, `ERR_CHAN`, and
+  INTB evidence; it does not clear `UNREADCONVx`. Production acquisition
+  therefore preserves a STATUS snapshot before any DATA read and reports a
+  later STATUS comparison as the overrun flag: a newer conversion completed
+  after the coherent DATA read. That flag does not detect a conversion that
+  was overwritten before it was read.
+- Entering sleep clears DATA, latched error status, and INTB evidence. Treat it
   as a destructive acquisition boundary and do not expect a pre-sleep sample
-  to remain available after wake.
+  to remain available after wake. The datasheet does not state that sleep
+  clears `UNREADCONVx`; the first acquisition after wake can report stale
+  unread evidence, so allow at least one full conversion frame (settle plus
+  conversion time of every selected channel) after wake before trusting
+  freshness.
 - A failed or cancelled write sequence can leave hardware partially changed or
   indeterminate. Inspect the terminal operation result and configuration fault;
   do not publish cached configuration as verified hardware state.

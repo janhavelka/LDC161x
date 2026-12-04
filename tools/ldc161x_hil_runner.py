@@ -1962,9 +1962,11 @@ def command_semantic_failure(
         if canonical == "samplerate":
             if match.group(6) is None or match.group(7) is None:
                 return "samplerate readiness evidence is missing"
+            # overrun=1 means a newer conversion completed after the coherent
+            # DATA read; it is reported evidence, not a rejection reason.
             samples = list(re.finditer(
                 r"^samplerate_sample=(\d+) selected=1 valid=1 fresh=1 error=0 "
-                r"overrun=0 within_bounds=1 frequency_hz=(\d+(?:\.\d+)?) code=0\s*$",
+                r"overrun=[01] within_bounds=1 frequency_hz=(\d+(?:\.\d+)?) code=0\s*$",
                 output, re.IGNORECASE | re.MULTILINE))
             if (len(re.findall(r"^samplerate_sample=", output, re.MULTILINE)) != requested or
                     [int(sample.group(1)) for sample in samples] != list(range(requested))):

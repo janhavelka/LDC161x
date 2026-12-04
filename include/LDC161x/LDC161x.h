@@ -310,9 +310,13 @@ class LDC161x {
   /// Success means the read protocol completed; inspect the returned quality
   /// and channel masks before accepting measurements. This job does not wait
   /// for a conversion, so a successful batch may contain stale or faulty data.
-  /// STATUS snapshots consume UNREADCONV for all physical channels, including
-  /// channels outside the requested subset. Retain the returned snapshots if
-  /// that evidence matters; later acquisitions need new conversion evidence.
+  /// Each STATUS read clears the latched error bits and ERR_CHAN and
+  /// de-asserts INTB; retain the returned snapshots if that evidence matters.
+  /// STATUS reads do not clear UNREADCONVx; reading DATAx_MSB clears it for
+  /// that channel, so channels outside the requested subset keep their unread
+  /// flags. An overrun bit means a newer conversion completed after the
+  /// coherent DATAx_MSB/LSB read; it does not detect an unread conversion that
+  /// was overwritten before the read.
   /// @param channels Nonempty subset of configured channels to read.
   /// @param operationId Nonzero caller correlation identity.
   /// @param deadlineMs Immutable absolute deadline on the owner timeline. The
@@ -365,17 +369,20 @@ class LDC161x {
   TransportStats transportStats() const { return _transportStats; }
 
   /// @brief Read and decode STATUS in one bounded callback.
-  /// @details Reading STATUS consumes latched error, DRDY, UNREADCONV, and
-  /// INTB evidence. The returned snapshot preserves the observed bits; a
-  /// subsequent acquisition needs a new conversion to establish freshness.
+  /// @details Reading STATUS consumes DRDY, clears the latched error bits and
+  /// ERR_CHAN, and de-asserts INTB. It does not clear UNREADCONVx; reading
+  /// DATAx_MSB clears that channel's flag. The returned snapshot preserves the
+  /// observed bits.
   /// @param out Destination snapshot, cleared before the attempt.
   /// @return Precise precondition or transport status.
   Status readDeviceStatus(DeviceStatus& out);
   /// Observe DRDY without discarding the STATUS snapshot that may contain
   /// destructive error evidence. An inactive enabled INTB can return
   /// bus-silently with a zero snapshot.
-  /// A STATUS read consumes UNREADCONV as well as DRDY/error/INTB evidence;
-  /// do not use this as a preflight before startAcquire() for the same data.
+  /// A STATUS read consumes DRDY, clears the latched error bits and ERR_CHAN,
+  /// and de-asserts INTB, but does not clear UNREADCONVx. Do not use this as a
+  /// preflight before startAcquire(): the error evidence it clears would be
+  /// missing from the acquisition's own STATUS-before snapshot.
   /// Observe INTB bus-silently or schedule acquisition from owner timing.
   /// Without an INTB observer callback this reads STATUS directly, even when
   /// the INTB output is enabled for application-owned interrupt handling.
@@ -384,16 +391,22 @@ class LDC161x {
   /// @return Precise precondition, INTB-observation, or transport status.
   Status readDataReady(bool& ready, DeviceStatus& observedStatus);
   /// @brief Enter sleep mode with one bounded CONFIG write.
-  /// @details Sleep entry clears DATA registers, unread and latched error
-  /// evidence, and de-asserts INTB. Drain required evidence before sleeping;
-  /// after wake, wait for a fresh conversion before treating DATA as current.
+  /// @details Sleep entry clears the DATA registers and pending interrupt
+  /// state, which de-asserts INTB. The datasheet does not state that sleep
+  /// clears UNREADCONVx, so do not rely on it. Drain required evidence before
+  /// sleeping.
   /// Direct calls use Config::i2cTimeoutMs and have no job deadline. The owner
   /// must enforce any whole-request deadline in its transport callback.
   /// @return Precise precondition or transport status.
   Status sleep();
   /// @brief Leave sleep mode with one bounded CONFIG write.
   /// @details Uses Config::i2cTimeoutMs; no job deadline or conversion wait is
-  /// applied. Use acquisition quality to establish fresh data after wake.
+  /// applied. The first acquisition after wake can report a stale UNREADCONVx
+  /// flag left from before sleep. If no conversion has completed since wake,
+  /// the DATA it reads is the zero left by sleep and decodes as UNDER_RANGE.
+  /// Allow at least one full conversion frame (settle plus conversion time of
+  /// every selected channel; see estimateFrameTiming()) after wake before
+  /// trusting freshness.
   /// @return Precise precondition or transport status.
   Status wake();
   /// @brief Read the silicon-selected initial IDRIVE code.

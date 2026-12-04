@@ -178,21 +178,26 @@ LDC reads are not observationally neutral:
 
 - `DATAx_MSB` latches its LSB shadow, clears `UNREADCONVx`, and can clear the
   channel error that asserted STATUS/INTB;
-- STATUS returns a snapshot, clears sticky status evidence and all unread
-  flags (including unselected channels), and can deassert INTB; and
+- STATUS returns a snapshot, clears the latched error bits and `ERR_CHAN`, and
+  deasserts INTB; it does not clear `UNREADCONVx`; and
 - another conversion can overwrite an unread result during a chunked batch.
 
-Entering sleep also destroys conversion evidence: DATA values, unread/error
+Entering sleep also destroys conversion evidence: DATA values, latched error
 status, and INTB assertion are cleared. Treat sleep as an explicit acquisition
-boundary rather than a reversible pause of the last sample.
+boundary rather than a reversible pause of the last sample. The datasheet does
+not state that sleep clears `UNREADCONVx`; the first acquisition after wake can
+report stale unread evidence, so allow at least one full conversion frame
+(settle plus conversion time of every selected channel) after wake before
+trusting freshness.
 
 `startAcquire()` therefore owns the complete protocol: STATUS before DATA,
 MSB then LSB for each channel, and STATUS after DATA. Its fixed `SampleBatch`
 preserves both snapshots and selected/valid/fresh/error/overrun masks. Do not
 split STATUS reads into an application adapter and DATA reads into the library.
 In particular, `readDataReady()` is a destructive diagnostic snapshot, not a
-preflight for acquiring the same conversion: that extra STATUS read consumes
-freshness. Use the acquisition's initial snapshot for per-channel readiness,
+preflight for acquiring the same conversion: that extra STATUS read clears the
+latched error bits and `ERR_CHAN` that the acquisition would otherwise report.
+Use the acquisition's initial snapshot for per-channel readiness,
 or observe the optional INTB GPIO without reading STATUS.
 
 Sequential autoscan channels are measured at different times. Complete-batch

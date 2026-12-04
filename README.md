@@ -268,23 +268,24 @@ The device has destructive read behavior:
 
 - reading `DATAx_MSB` latches that channel's LSB shadow, consumes
   `UNREADCONVx`, and may clear the channel's latched STATUS/error/INTB evidence;
-- reading STATUS captures then clears sticky status and all unread-conversion
-  flags, and can deassert INTB; and
+- reading STATUS captures then clears the latched error bits and `ERR_CHAN`
+  and deasserts INTB; it does not clear `UNREADCONVx`; and
 - a new conversion can overwrite unread data while a chunked read is active.
 
 For that reason acquisition always reads STATUS before DATA, preserves both
-STATUS snapshots, and reports detected overrun/data-loss evidence. DATAx is
-read MSB before LSB, so an overrun observed afterward means a newer conversion
-is pending; it does not invalidate the coherent pair already captured. An
-application may still reject overruns when its cadence policy requires every
-conversion. Fresh under-range zero and over-range `0x0FFFFFFF` are classified
+STATUS snapshots, and reports the overrun (`DATA_LOST`) flag. DATAx is read
+MSB before LSB, so an overrun observed afterward means a newer conversion
+is pending; it does not invalidate the coherent pair already captured. The
+flag does not detect an unread conversion that was overwritten before the
+read, so rejecting overruns does not guarantee that every conversion was
+captured. Fresh under-range zero and over-range `0x0FFFFFFF` are classified
 even when corresponding device reporting bits are disabled; stale zero is not
 misreported as a range fault. When routed and observed, watchdog, amplitude,
-zero-count, stale, and data-loss conditions remain visible separately from
-transport success. `validChannels` means fresh with no decoded range/silicon
-error, not proof that every silicon fault route was enabled; overrun/data-loss
-is orthogonal and can coexist. Disabled `ERROR_CONFIG` routes can hide evidence,
-and zero-count can latch after STATUS-before then be cleared by the matching
+zero-count, stale, and overrun (`DATA_LOST`) conditions remain visible
+separately from transport success. `validChannels` means fresh with no decoded
+range/silicon error, not proof that every silicon fault route was enabled;
+overrun (`DATA_LOST`) is orthogonal and can coexist. Disabled `ERROR_CONFIG`
+routes can hide evidence, and zero-count can latch after STATUS-before then be cleared by the matching
 DATAx_MSB read. `errorChannels` and per-channel quality retain every cause the
 driver can observe. Configuration
 trust is reported by `AppliedConfigState`; acquisition is rejected before I2C
@@ -324,9 +325,13 @@ bus, toggle application GPIOs, apply backoff, or declare a device offline.
 Matching identity after return is not treated as proof that configuration
 survived; initialization replays the complete desired profile.
 
-Entering sleep is destructive to conversion evidence: DATA values, unread and
-error status, and INTB assertion are no longer available. Wake and acquire only
-after the application has accepted that boundary.
+Entering sleep is destructive to conversion evidence: DATA values, latched
+error status, and INTB assertion are no longer available. The datasheet does
+not state that sleep clears `UNREADCONVx`, so the first acquisition after wake
+can report stale unread evidence for DATA that sleep cleared. Wake and acquire
+only after the application has accepted that boundary, and allow at least one
+full conversion frame (settle plus conversion time of every selected channel)
+after wake before trusting freshness.
 
 Do not infer a stuck shared bus from ESP-IDF 5.5.x raw detail 259 or retry only
 the failed register. If controller reconstruction and idle-high lines do not

@@ -2225,6 +2225,15 @@ class SensorEvidenceAndMatrixTests(unittest.TestCase):
                           good.replace(sample, sample + "\n" + sample.replace("valid=1", "valid=0"))):
             self.assertEqual("FAIL", runner.classify_command("samplerate 0 2", candidate, False)[0])
 
+    def test_samplerate_accepts_reported_overrun_on_coherent_sample(self) -> None:
+        # overrun=1 means a newer conversion completed after the DATA read; the
+        # sample itself is coherent and current, so it is not a rejection.
+        overrun = samplerate_output().replace("overrun=0", "overrun=1")
+        self.assertEqual("PASS", runner.classify_command("samplerate 0 2", overrun, False)[0])
+        for candidate in (overrun.replace("error=0", "error=1"), overrun.replace("fresh=1", "fresh=0"),
+                          overrun.replace("within_bounds=1", "within_bounds=0")):
+            self.assertEqual("FAIL", runner.classify_command("samplerate 0 2", candidate, False)[0])
+
     def test_samplerate_readiness_correlates_each_sample_to_selected_unread(self) -> None:
         good = samplerate_output()
         first_ready = next(line for line in good.splitlines() if line.startswith("samplerate_ready sample=0"))

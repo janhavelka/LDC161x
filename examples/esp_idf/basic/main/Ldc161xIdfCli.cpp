@@ -2410,8 +2410,9 @@ void Ldc161xIdfCli::advanceSamplingSession(uint64_t now) {
       finishSession(timeout, "FAILED");
       return;
     }
-    // STATUS consumes UNREADCONV too. The acquisition must own the first
-    // STATUS snapshot; a separate readiness read would erase freshness.
+    // The acquisition must own the first STATUS snapshot: a separate
+    // readiness read would clear the latched error bits and ERR_CHAN that
+    // the acquisition reports. STATUS reads do not clear UNREADCONV.
     const LDC161x::Status acquireStatus = scheduleSessionAcquire();
     if (!acquireStatus.inProgress()) {
       ++_session.stats.completed;
@@ -3257,8 +3258,11 @@ void Ldc161xIdfCli::handleSessionOperationResult(
         withinBounds = frequency >= channelConfig.expectedSensorMinHz &&
                        frequency <= channelConfig.expectedSensorMaxHz;
       }
+      // Overrun means a newer conversion completed after the coherent
+      // DATAx_MSB/LSB read. It is reported, but the sample read is current
+      // and is not rejected. It does not detect an overwritten conversion.
       if (accepted &&
-          (!selected || !valid || !fresh || error || overrun || !withinBounds)) {
+          (!selected || !valid || !fresh || error || !withinBounds)) {
         accepted = false;
         acceptance = LDC161x::Status::Error(
             LDC161x::Err::CONVERSION_NOT_READY,

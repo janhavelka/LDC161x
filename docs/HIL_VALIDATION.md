@@ -209,7 +209,8 @@ sessions. The runner requires matching command/session scheduled and terminal
 records. Runtime address and variant changes remain deliberately unavailable:
 they are physical binding facts. Stress is diagnostic, not a production
 scheduler. Sample-rate acceptance is enabled only for a sensor-equipped fixture
-and counts fresh, valid, in-range samples with no error/overrun evidence.
+and counts fresh, valid, in-range samples with no error evidence. Overrun is
+reported but does not reject a sample.
 
 The runner groups evidence into the following coverage categories, mapped to
 the LDC161x ownership contract:
@@ -300,7 +301,9 @@ Run these only when hardware and operator setup explicitly support them:
   the staged/live profile.
 - `--sample-rate-count` appends a counted freshness-gated acquisition session only for a
   sensor-equipped fixture. Every requested sample must be fresh, valid,
-  in-range, non-error, and non-overrun; otherwise acceptance fails.
+  in-range, and non-error; otherwise acceptance fails. Overrun is reported but
+  accepted: it means a newer conversion completed after the coherent DATA
+  read, not that the sample read was lost.
 - SD shutdown/wake if SD is wired and controlled.
 - INTB observation if INTB is wired to a host GPIO or analyzer.
 - Unplug/replug or induced NACK.
@@ -336,7 +339,8 @@ DATA MSB/LSB/raw counts, consistent quality/masks and destructive STATUS evidenc
 and in-range sensor frequency. Sample-rate acceptance requires every numbered
 per-sample quality and readiness row, not just a positive summary. The selected
 channel's UNREAD bit comes from the acquisition's own STATUS-before snapshot;
-an additional readiness STATUS read would destructively erase that evidence.
+an additional readiness STATUS read would clear the latched error bits and
+`ERR_CHAN` that the acquisition reports.
 Global DRDY need not be asserted when a selected channel has fresh data partway
 through a sequential scan. Each clean not-ready acquisition may be repeated
 within the same immutable per-sample deadline. The host checks raw UNREAD,
@@ -360,7 +364,7 @@ it does not prove a pin voltage, waveform, current, or sensor response.
 | Procedure | Setup and bounded action | Pass condition |
 | --- | --- | --- |
 | Sensor and channel mapping | Populate the selected channels with characterized coils. Run each legal mode with `--include-mode-matrix`, then move one target at a time over the documented range. Record raw counts, computed frequency, reference clock, and an independent frequency/amplitude measurement. | Each intended channel responds; all accepted samples are fresh, valid, within the declared bounds, and free of error/overrun evidence. Measured amplitude and accuracy meet the fixture's recorded limits. |
-| Destructive reads and INTB | Enable the intended error/DRDY routes and observe active-low INTB independently. After a new conversion, compare one STATUS read with an immediate second read while no additional conversion can complete. Repeat with acquisition at the production cadence and with a deliberate bounded read delay. | The first snapshot retains the event and unread bits; the second reflects their consumption unless a new conversion occurred. Pin transitions and DATA/STATUS evidence agree. Sequential DRDY marks the last channel; it is not per-channel freshness. |
+| Destructive reads and INTB | Enable the intended error/DRDY routes and observe active-low INTB independently. After a new conversion, compare one STATUS read with an immediate second read while no additional conversion can complete. Repeat with acquisition at the production cadence and with a deliberate bounded read delay. | The first snapshot retains the event and unread bits; the second shows the error bits and ERR_CHAN cleared unless a new event occurred, while each UNREADCONVx bit stays set until the matching DATAx_MSB read. Pin transitions and DATA/STATUS evidence agree. Sequential DRDY marks the last channel; it is not per-channel freshness. |
 | SD and power loss | With controlled SD or device power, first retain a good batch. Assert shutdown, invalidate applied state in the owner, then release SD and wait at least 2 ms before full initialization. Read back the profile, wake, and collect fresh data. | No trusted acquisition is admitted while state is unknown. Identity/replay/readback and fresh acquisition succeed after recovery. Observe SD, rail voltage, and current independently. |
 | MCU-only restart | Keep the LDC rail energized while restarting the MCU. Capture SDA, SCL, SD, ADDR, and the rail across restart, then attempt full identity and replay. Repeat the documented product startup sequence a fixed number of times. | Every admitted startup establishes identity and complete configuration before acquisition; no retained DATA is treated as fresh. Any failed combined read or unexplained reset fails this test. |
 | Address and variant | Power down, set the address strap, and build for the actual LDC1612 or LDC1614. Run the matrix with matching `--address` and `--channel-count`; repeat for each supported fixture. | Exact identity and profile checks pass. LDC1612 permits channels 0/1 and rejects 2/3. Identity values alone must not be used to infer the variant. |
