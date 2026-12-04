@@ -118,7 +118,9 @@ LDC161x::Status arduinoI2cRecover(void* user) {
 /// FIN_DIVIDER = 1 keeps sensors below fREF / 4 = 6 MHz. RCOUNT 6000 gives
 /// (16 * 6000 + 4) / 24 MHz = 4.000 ms per channel; SETTLECOUNT 150 gives
 /// 100 us. The sensor bounds and drive code are bench values for coils in
-/// free air and must be re-derived for a mounted head.
+/// free air and must be re-derived for a mounted head: both coils measured
+/// about 3.31-3.32 MHz, and a STATUS amplitude sweep showed low-amplitude
+/// errors at IDRIVE 18, none at 19-20 and high-amplitude errors from 21.
 void applyLikalHeadProfile(LDC161x::Config& cfg) {
   cfg.channels = LDC161x::channelBit(LDC161x::Channel::CH0) |
                  LDC161x::channelBit(LDC161x::Channel::CH1);
@@ -133,7 +135,7 @@ void applyLikalHeadProfile(LDC161x::Config& cfg) {
     cfg.channel[channel].finDivider = 1;
     cfg.channel[channel].frefDivider = 1;
     cfg.channel[channel].offset = 0x0000;
-    cfg.channel[channel].driveCurrentCode = 17;
+    cfg.channel[channel].driveCurrentCode = 20;
     cfg.channel[channel].expectedSensorMinHz = 1500000;
     cfg.channel[channel].expectedSensorMaxHz = 5500000;
   }

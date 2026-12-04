@@ -19,7 +19,8 @@ both maintained targets. `esp32s3_likal_head` is an opt-in bench profile for an
 ESP32-S3 with a Likal_coils sensor head: LDC1612 at `0x2A`, main coil on CH0,
 reference coil on CH1, both scanned in sequence, and the head's 24 MHz
 oscillator on CLKIN. Its drive code and sensor bounds are free-air bench
-values, not values for a mounted head. On Linux or macOS, use `pio` in place of the wrapper.
+values, not values for a mounted head. It runs the bus at 100 kHz because
+LDC combined reads on the bench board failed at 360 kHz and above. On Linux or macOS, use `pio` in place of the wrapper.
 Building alone does not flash hardware. For a prepared fixture, add
 `--target upload --upload-port "<port>"` to the selected build command, then
 open its serial monitor at 115200 baud.
