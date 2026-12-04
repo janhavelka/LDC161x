@@ -2209,6 +2209,28 @@ class SensorEvidenceAndMatrixTests(unittest.TestCase):
             with self.subTest(index=index):
                 self.assertEqual("FAIL", runner.classify_command("read 1", candidate, False)[0])
 
+    def test_read_accepts_newer_conversion_pending_after_coherent_read(self) -> None:
+        # STATUS-after shows UNREADCONV0 again: a newer conversion completed
+        # after the DATA0 MSB read. The sample read is current, not lost.
+        good = base_golden_outputs()["read 0x01"]
+        pending = good.replace("overrun=0x00", "overrun=0x01").replace(
+            "status_after=0x0000 observed=1 raw=0x0000 drdy=0 unread=0x00",
+            "status_after=0x0008 observed=1 raw=0x0008 drdy=0 unread=0x01").replace(
+            "quality=0x0001 quality_names=FRESH", "quality=0x0081 quality_names=FRESH|DATA_LOST")
+        self.assertEqual("PASS", runner.classify_command("read 1", pending, False)[0])
+        self.assertEqual("FAIL", runner.classify_command(
+            "read 1", pending.replace("quality=0x0081", "quality=0x0080"), False)[0])
+        self.assertEqual("FAIL", runner.classify_command(
+            "read 1", pending.replace("overrun=0x01", "overrun=0x00"), False)[0])
+
+    def test_session_overrun_count_is_not_a_sensor_fault(self) -> None:
+        summary = ("session_channel=0 selected=10 valid=3 fresh=3 error=0 overrun=1 "
+                   "bounds_fail=0 min_hz=3313715.99 max_hz=3313729.04")
+        self.assertFalse(any(p.search(summary) for p in runner.SENSOR_CONDITION_PATTERNS))
+        for fault in (summary.replace("error=0", "error=1"),
+                      summary.replace("bounds_fail=0", "bounds_fail=2")):
+            self.assertTrue(any(p.search(fault) for p in runner.SENSOR_CONDITION_PATTERNS))
+
     def test_no_sensor_acceptance_preserves_fault_evidence_without_sensor_pass(self) -> None:
         faulted = base_golden_outputs()["read 0x01"].replace("valid=0x01", "valid=0x00")
         faulted = faulted.replace("error=0x00", "error=0x01").replace("msb=0x0001", "msb=0x8001")

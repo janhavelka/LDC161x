@@ -639,7 +639,9 @@ SENSOR_CONDITION_PATTERNS = [
     for pattern in (
         r"\berr=1\b",
         r"\b(?:errUR|errOR|errWD|errAmp|ur|or|wd|ah|al|zc)=1\b",
-        r"\b(?:error|overrun|bounds_fail)=(?:0x0*[1-9a-f][0-9a-f]*|[1-9][0-9]*)\b",
+        # overrun= is not listed: it means a newer conversion completed after
+        # the coherent DATA read, which is reported evidence, not a fault.
+        r"\b(?:error|bounds_fail)=(?:0x0*[1-9a-f][0-9a-f]*|[1-9][0-9]*)\b",
     )
 ]
 NO_SENSOR_CONDITION_COMMANDS = (
@@ -1118,9 +1120,11 @@ def batch_evidence_failure(command: str, output: str, fixture: str) -> Optional[
             return "sample frequency is malformed"
         if not math.isfinite(frequency) or frequency < 0:
             return "sample frequency is not finite and nonnegative"
-        if fixture != "no-sensor" and (quality != 1 or row.group(8).upper() != "PASS" or
+        # Quality 0x80 (newer conversion pending after this coherent read) is
+        # allowed; every other bit except FRESH fails a sensor fixture.
+        if fixture != "no-sensor" and ((quality & ~0x80) != 1 or row.group(8).upper() != "PASS" or
                                         not 1000 <= frequency <= 10000000):
-            return "sensor sample is stale, faulted, overrun, or outside configured bounds"
+            return "sensor sample is stale, faulted, or outside configured bounds"
     return None
 
 

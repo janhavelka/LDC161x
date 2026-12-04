@@ -66,7 +66,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only because its overrun bit is set. Overrun means a newer conversion
   completed after the coherent DATA MSB/LSB read; it is still printed and
   still sets detail bit `0x10` when another condition rejects the sample. The
-  HIL runner accepts `overrun=1` in per-sample samplerate records.
+  HIL runner accepts `overrun=1` in per-sample samplerate records, no longer
+  fails sensor fixtures on nonzero `overrun=` session counts, and accepts
+  sample quality `0x0081` (FRESH plus the pending-conversion bit).
 - Corrected public and integration documentation against the datasheet: a
   STATUS read clears the latched error bits and `ERR_CHAN` and de-asserts INTB
   but does not clear `UNREADCONVx`, which a `DATAx_MSB` read clears. Sleep
