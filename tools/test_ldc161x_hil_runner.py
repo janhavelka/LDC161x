@@ -2042,12 +2042,21 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
                             raise KeyboardInterrupt("simulated Ctrl+C")
                         return super().read(length)
 
+                real_sleep = time.sleep
+
                 def interrupted_sleep(duration: float) -> None:
+                    # runner.time is the global time module, so stdlib code sees
+                    # this patch too: on POSIX, subprocess.Popen.wait(timeout)
+                    # polls with time.sleep, and make_result runs git through
+                    # subprocess. Interrupt only the runner's own waits.
+                    if sys._getframe(1).f_globals.get("__name__") != runner.__name__:
+                        real_sleep(duration)
+                        return
                     if duration > 0:
                         raise KeyboardInterrupt("simulated Ctrl+C")
 
                 captured = []
-                with patch.object(runner.time, "sleep", side_effect=interrupted_sleep):
+                with patch.object(runner.time, "sleep", new=interrupted_sleep):
                     with self.assertRaises(KeyboardInterrupt):
                         runner.read_available(
                             InterruptedSerial(), time.monotonic() + 1, 1, [r">\s*$"],
