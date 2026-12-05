@@ -90,6 +90,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the low time to 1.35 us without changing the nominal SCL period; both example
   builds pass `-Wl,--wrap=_i2c_hal_set_bus_timing`. The `esp32s3_likal_head`
   environment returns to the default 400 kHz.
+- Stop recompiling the framework on every PlatformIO build: `generate_version.py`
+  also runs as a `post:` script and adds the build time and commit to project
+  sources only.
 
 ### Changed
 

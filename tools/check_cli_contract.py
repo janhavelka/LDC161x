@@ -288,7 +288,7 @@ def main() -> int:
         fail("version generation must not report clean when git status fails")
     no_args = version_text.find("if not args:")
     sync = version_text.find("_sync_outputs(project_root", no_args)
-    identity = version_text.find("_append_build_metadata_defines(namespace, project_root)", no_args)
+    identity = version_text.find("_append_build_metadata_defines(ENV, namespace, project_root)", no_args)
     if no_args < 0 or sync < 0 or identity < 0 or sync > identity:
         fail("generated headers must be synchronized before build identity is captured")
     if "LDC161X_GIT_STATUS_RESULT" not in idf_cmake_text:
