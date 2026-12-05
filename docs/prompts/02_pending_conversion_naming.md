@@ -28,9 +28,12 @@ At the preparation baseline:
 
 1. Rename the flag and the mask to names that say a newer conversion is
    pending, for example `NEWER_CONVERSION_PENDING` and `pendingChannels`.
-   Choose between a MAJOR rename and a MINOR change that keeps the old names as
-   deprecated aliases. State the choice and apply the versioning rules in
-   `AGENTS.md`.
+   Operator decision, 2026-12-05: a clean MAJOR rename with no deprecated
+   aliases. No released consumer uses the library; FieldCore-node adapts at its
+   next LDC161x pin (its RodTester gap RT-LIB-03). The rename goes into the
+   unreleased 4.0.0, which is already MAJOR for the `LDC1614` to `LDC161x`
+   rename: list it under `[Unreleased]` Breaking changes and do not bump the
+   version again.
 2. If CLI output keys change, update both CLIs, `tools/ldc161x_cli_contract.py`,
    the HIL runner patterns and their tests in the same change, and keep the
    Arduino and ESP-IDF CLIs in parity.

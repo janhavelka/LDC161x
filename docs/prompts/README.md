@@ -37,7 +37,7 @@ the lead owns Git mutations when subagents are used.
 | Order | Finding | Requested work | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [01](01_wake_freshness.md) | After `wake()`, the first acquisition can mark sleep-cleared zero DATA as FRESH because `UNREADCONVx` survives sleep. | Never report FRESH unless a conversion completed after wake; make the test model match the hardware. | None | NOT STARTED |
-| [02](02_pending_conversion_naming.md) | `SampleQualityFlag::DATA_LOST` and `overrunChannels` name a pending newer conversion as data loss. | Rename to what the bit means, with a deliberate SemVer choice. | 01 | NOT STARTED |
+| [02](02_pending_conversion_naming.md) | `SampleQualityFlag::DATA_LOST` and `overrunChannels` name a pending newer conversion as data loss. | Rename to what the bit means in the unreleased 4.0.0, with no deprecated aliases. | 01 | NOT STARTED |
 | [03](03_boot_init_console_timeout.md) | Boot-time `init` in the Arduino example timed out on ESP32-S3 when no host had the USB console open. | Make the boot `init` independent of console blocking without losing logged output. | None | NOT STARTED |
 
 Run 01 before 02, because both change the acquisition quality evidence and its
@@ -69,8 +69,13 @@ extracts in `docs/reference/extracted-md/`.
 
 Use only when the prompt asks for a bench step and the fixture is available.
 
-- Port COM18 only. COM13 and COM15 are other Espressif boards; do not touch
-  them.
+- Use the board and port the operator names at execution. On 2026-12-05 the
+  operator was preparing a separate board for these prompts because the
+  preparation board on COM18 was running an 8-hour soak. Do not open COM18
+  unless the operator names it. COM13 and COM15 are other Espressif boards; do
+  not touch them.
+- The rules below describe the preparation board, an ESP32-S3 with a
+  Likal_coils head. Confirm them for the board actually used.
 - The board enters ROM download mode on a USB reset. Flash with
   `esptool.py --chip esp32s3 --port COM18 -b 921600 --after watchdog_reset
   write_flash -z 0x0 <firmware.factory.bin>` and open the port with DTR=0 and
