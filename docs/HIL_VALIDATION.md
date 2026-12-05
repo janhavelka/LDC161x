@@ -319,6 +319,12 @@ Run these only when hardware and operator setup explicitly support them:
   shared-bus, and production-cadence qualification. The first failed/ambiguous
   command or firmware restart stops the soak, records an incomplete cycle,
   and fails acceptance; no partial cycle counts as complete.
+  The runner keeps at most 128 MiB of raw transcript (`MAX_TRANSCRIPT_BYTES`).
+  Reaching it aborts the run as FAIL without a soak summary. A sensor cycle
+  with `--soak-sample-count 10` writes about 11 KB, so with
+  `--soak-cycle-delay-s 1` the limit is reached after about 4 hours (measured
+  on ESP32-S3 with an LDC1612, 2026-12-05). For a 12-hour soak use
+  `--soak-cycle-delay-s 4` or fewer samples per cycle.
 - Drive-current/coil tuning with oscilloscope or an application-specific
   amplitude procedure.
 
