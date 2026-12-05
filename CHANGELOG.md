@@ -71,8 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   buffer full, arduino-esp32 3.3.x made each write wait up to 2 s, and the
   boot `init` ended `TIMED_OUT` after one transfer. `board::initSerial()` now
   sets a 4096-byte buffer before `Serial.begin()`, so boot output never waits
-  for a host and a host that opens the port later receives the full boot
-  transcript. The write timeout is unchanged. The ESP32-S2 and ESP-IDF
+  for a host. A host that opens the port later does not receive the boot
+  output; `result` reports the boot `init` outcome. The write timeout is
+  unchanged. The ESP32-S2 and ESP-IDF
   consoles do not wait for a host and are unchanged. Example-only.
 - Reject incomplete or contradictory HIL batch, chip identity, and firmware
   provenance evidence, and bound host receive/transcript memory with visible

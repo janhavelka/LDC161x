@@ -102,7 +102,8 @@ inline void initSerial(uint32_t baud = 115200) {
   // is full, each write then waits up to 20 x 100 ms before it is dropped,
   // and one such write used the boot `init` job's whole 2000 ms deadline.
   // With a buffer that holds the boot output, boot writes do not wait for a
-  // host, and a host that opens the port later still receives that output.
+  // host. A host that opens the port later does not receive that output; it
+  // can read the boot init outcome with the `result` command.
   // The write timeout keeps the core default, so a host that reads sees no
   // new way to lose output. The size only applies before the first
   // Serial.begin(); the core calls begin() earlier only to print its debug

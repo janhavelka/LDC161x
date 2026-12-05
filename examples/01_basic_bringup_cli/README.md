@@ -161,8 +161,9 @@ the core's 256-byte default buffer, the boot banner filled it, and the
 deadline: the boot `init` ended `TIMED_OUT` after one transfer.
 `board::initSerial()` therefore sets a 4096-byte buffer before
 `Serial.begin()`. The boot output up to the `init` result is about 1 KB, so no
-boot write waits for a host, and a host that opens the port later receives the
-complete boot transcript, including the `init` result. The write timeout keeps
+boot write waits for a host. A host that opens the port after boot does not
+receive that output (on the Windows bench, a port opened 8 s after boot
+received nothing); read the boot `init` outcome with `result`. The write timeout keeps
 the core default; a zero timeout would drop lines whenever the buffer fills
 while a host reads. After boot the CLI prints only in response to commands.
 The ESP32-S2 profile's TinyUSB console discards writes while DTR is low instead
