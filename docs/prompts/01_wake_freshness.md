@@ -1,6 +1,6 @@
 # 01 - Do not report sleep-cleared data as fresh after wake
 
-**Status: NOT STARTED.** Read [the execution index](README.md) first. Its
+**Status: DONE in `dded2b3`; see the index table.** Read [the execution index](README.md) first. Its
 verified facts, fixture rules, implementation rules and CI closeout are part
 of this prompt. No predecessor is required. Record the fetched execution
 baseline.

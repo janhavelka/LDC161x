@@ -1,6 +1,6 @@
 # 03 - Boot-time init must not depend on the USB console
 
-**Status: NOT STARTED.** Read [the execution index](README.md) first. Its
+**Status: DONE in `c52444c` and `9ac4eff`; see the index table.** Read [the execution index](README.md) first. Its
 fixture rules, implementation rules and CI closeout are part of this prompt.
 No predecessor is required. Record the fetched execution baseline.
 
