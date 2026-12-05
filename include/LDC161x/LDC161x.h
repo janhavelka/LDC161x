@@ -28,6 +28,7 @@ enum class JobKind : uint8_t {
   APPLY_CONFIG,      ///< Replay the complete profile without identity reads.
   RESET_AND_REAPPLY, ///< Software reset, identity verification, and replay.
   ACQUIRE,           ///< Status-aware selected-channel acquisition.
+  WAKE,              ///< Clear stale unread flags while asleep, then wake.
 };
 
 /// @brief Exact protocol phase used for progress and fault provenance.
@@ -49,6 +50,7 @@ enum class JobPhase : uint8_t {
   READ_DATA_MSB,       ///< Read DATAx_MSB and latch its LSB shadow.
   READ_DATA_LSB,       ///< Read the corresponding DATAx_LSB shadow.
   READ_STATUS_AFTER,   ///< Capture STATUS after DATA readout.
+  DRAIN_STALE_DATA,    ///< Read DATAx_MSB while asleep to clear UNREADCONVx.
 };
 
 /// @brief Terminal classification independent of detailed Status.
@@ -279,7 +281,8 @@ class LDC161x {
   /// sleeping hardware. An identity-read failure makes applied configuration
   /// unknown and records ConfigFault provenance. Maximum: 15 LDC1612 or 25
   /// LDC1614 transfers. Register writes are checked through callback status;
-  /// this job does not read back configuration. Call wake() before acquisition.
+  /// this job does not read back configuration. Run startWake() before
+  /// acquisition.
   /// @param operationId Nonzero caller correlation identity.
   /// @param deadlineMs Immutable absolute deadline on the owner timeline. The
   /// deadline horizon must be less than 2^63 ms; natural uint64_t wrap is safe.
@@ -316,7 +319,8 @@ class LDC161x {
   /// that channel, so channels outside the requested subset keep their unread
   /// flags. An overrun bit means a newer conversion completed after the
   /// coherent DATAx_MSB/LSB read; it does not detect an unread conversion that
-  /// was overwritten before the read.
+  /// was overwritten before the read. After startWake(), a channel is fresh
+  /// only once a conversion on it has completed since wake.
   /// @param channels Nonempty subset of configured channels to read.
   /// @param operationId Nonzero caller correlation identity.
   /// @param deadlineMs Immutable absolute deadline on the owner timeline. The
@@ -392,23 +396,34 @@ class LDC161x {
   Status readDataReady(bool& ready, DeviceStatus& observedStatus);
   /// @brief Enter sleep mode with one bounded CONFIG write.
   /// @details Sleep entry clears the DATA registers and pending interrupt
-  /// state, which de-asserts INTB. The datasheet does not state that sleep
-  /// clears UNREADCONVx, so do not rely on it. Drain required evidence before
-  /// sleeping.
+  /// state, which de-asserts INTB. It does not clear UNREADCONVx: a flag set
+  /// before sleep is still set while asleep. Read required DATA before
+  /// sleeping. startWake() clears the stale flags before it wakes the chip.
   /// Direct calls use Config::i2cTimeoutMs and have no job deadline. The owner
   /// must enforce any whole-request deadline in its transport callback.
   /// @return Precise precondition or transport status.
   Status sleep();
-  /// @brief Leave sleep mode with one bounded CONFIG write.
-  /// @details Uses Config::i2cTimeoutMs; no job deadline or conversion wait is
-  /// applied. The first acquisition after wake can report a stale UNREADCONVx
-  /// flag left from before sleep. If no conversion has completed since wake,
-  /// the DATA it reads is the zero left by sleep and decodes as UNDER_RANGE.
-  /// Allow at least one full conversion frame (settle plus conversion time of
-  /// every selected channel; see estimateFrameTiming()) after wake before
-  /// trusting freshness.
-  /// @return Precise precondition or transport status.
-  Status wake();
+
+  /// Leave sleep mode so that the first acquisition reports only conversions
+  /// completed after wake. While the chip is still asleep, the job reads
+  /// DATAx_MSB of every physical channel (CH0..CH1 on LDC1612, CH0..CH3 on
+  /// LDC1614). Each read clears that channel's UNREADCONVx flag, which sleep
+  /// leaves set; the values read are the zeros left by sleep and are
+  /// discarded. A final CONFIG write then starts conversions. Maximum: 3
+  /// LDC1612 or 5 LDC1614 transfers. Requires APPLIED_SLEEPING; success
+  /// leaves APPLIED_ACTIVE. A failed, cancelled or expired drain leaves the
+  /// chip asleep and trusted. An ambiguous CONFIG write failure leaves DIRTY
+  /// with ConfigFault provenance. The job does not wait for a conversion:
+  /// until the first one completes, an acquisition reports the selected
+  /// channels as not fresh. estimateFrameTiming() gives the first-frame
+  /// estimate for scheduling.
+  /// @param operationId Nonzero caller correlation identity.
+  /// @param deadlineMs Immutable absolute deadline on the owner timeline. The
+  /// deadline horizon must be less than 2^63 ms; natural uint64_t wrap is safe.
+  /// @return IN_PROGRESS when admitted; OK without admitting a job or
+  /// producing a result when hardware is already APPLIED_ACTIVE; otherwise a
+  /// precise start failure.
+  Status startWake(OperationId operationId, uint64_t deadlineMs);
   /// @brief Read the silicon-selected initial IDRIVE code.
   /// @details With RP override disabled, allow at least one complete sensor
   /// measurement after wake before using this value. Automatic amplitude
@@ -512,6 +527,8 @@ class LDC161x {
                                 uint32_t transferTimeoutMs, bool resetFirst);
   Status _pollAcquire(uint64_t nowMs, uint8_t& remainingTransfers,
                       uint32_t transferTimeoutMs);
+  Status _pollWake(uint64_t nowMs, uint8_t& remainingTransfers,
+                   uint32_t transferTimeoutMs);
   Status _readRegister(uint8_t reg, uint16_t& value, uint32_t timeoutMs);
   Status _writeRegister(uint8_t reg, uint16_t value, uint32_t timeoutMs);
   Status _tracked(const Status& status);

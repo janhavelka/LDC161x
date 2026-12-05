@@ -276,7 +276,7 @@ def base_golden_outputs() -> dict[str, str]:
             "verify", 5,
             "verify complete checked=23 matched=23 mismatched=0 read_failures=0\n",
         ),
-        "wake": generic("wake"),
+        "wake": async_output("wake", 0),
         "selftest": async_output(
             "selftest", 6,
             "selftest identity=completed config=completed status=completed helpers=completed\n"
@@ -493,13 +493,69 @@ class CliManifestTests(unittest.TestCase):
 
 
 class ClassifierTests(unittest.TestCase):
+    def test_wake_is_a_job_or_an_explicit_already_awake_result(self) -> None:
+        scheduled = (
+            "CLI scheduled: command=wake session=0 operation=9 deadline_ms=2100 mask=0x00\n"
+            "Operation result: operation=9 kind=WAKE outcome=SUCCESS effects=0x03 "
+            "effects_names=READ_SIDE_EFFECTS|PARTIAL_WRITE revision=1 completed_ms=101 "
+            "phase=WRITE_FINAL_CONFIG reg=0x1A channel=255 transfers=3 maximum=3 "
+            "code=0 detail=0 msg=OK\n"
+            "CLI result: command=wake session=0 outcome=SUCCESS code=0\n> "
+        )
+        self.assertEqual("PASS", runner.classify_command("wake", scheduled, False)[0])
+        already_awake = (
+            "wake already_active=1\n  Status: OK (code=0, detail=0)\n"
+            "CLI result: command=wake session=0 outcome=SUCCESS code=0\n> "
+        )
+        self.assertEqual("PASS", runner.classify_command("wake", already_awake, False)[0])
+        rejected = {
+            "old one-write envelope": "CLI result: command=wake outcome=SUCCESS code=0\n> ",
+            "already awake without token": (
+                "CLI result: command=wake session=0 outcome=SUCCESS code=0\n> "
+            ),
+            "already awake but failed": (
+                "wake already_active=1\n"
+                "CLI result: command=wake session=0 outcome=FAILED code=4\n> "
+            ),
+            "failed wake job": scheduled.replace(
+                "CLI result: command=wake session=0 outcome=SUCCESS code=0",
+                "CLI result: command=wake session=0 outcome=FAILED code=17",
+            ),
+        }
+        for label, output in rejected.items():
+            with self.subTest(label=label):
+                self.assertEqual("FAIL", runner.classify_command("wake", output, False)[0])
+
+    def test_wake_terminal_result_must_be_internally_consistent(self) -> None:
+        def wake_result(maximum: int, effects: str, names: str, phase: str) -> str:
+            return (
+                f"Operation result: operation=9 kind=WAKE outcome=SUCCESS effects={effects} "
+                f"effects_names={names} revision=1 completed_ms=101 phase={phase} "
+                f"reg=0x1A channel=255 transfers={maximum} maximum={maximum} "
+                "code=0 detail=0 msg=OK\n> "
+            )
+
+        for maximum in (3, 5):
+            with self.subTest(maximum=maximum):
+                output = wake_result(maximum, "0x03", "READ_SIDE_EFFECTS|PARTIAL_WRITE",
+                                     "WRITE_FINAL_CONFIG")
+                self.assertEqual("PASS", runner.classify_command("result", output, False)[0])
+        inconsistent = (
+            wake_result(4, "0x03", "READ_SIDE_EFFECTS|PARTIAL_WRITE", "WRITE_FINAL_CONFIG"),
+            wake_result(3, "0x02", "PARTIAL_WRITE", "WRITE_FINAL_CONFIG"),
+            wake_result(3, "0x03", "READ_SIDE_EFFECTS|PARTIAL_WRITE", "DRAIN_STALE_DATA"),
+        )
+        for output in inconsistent:
+            with self.subTest(output=output):
+                self.assertEqual("FAIL", runner.classify_command("result", output, False)[0])
+
     def test_restart_during_any_command_cannot_pass(self) -> None:
         for framework in ("Arduino", "Native ESP-IDF"):
             banner = f"=== LDC161x {framework} Diagnostic Bring-up Example ===\n"
             for command, output in (
                 ("version", version_output()),
                 ("init", async_output("init", 42)),
-                ("wake", sync_output("wake")),
+                ("wake", async_output("wake", 0)),
             ):
                 with self.subTest(framework=framework, command=command):
                     status, reason = runner.classify_command(
@@ -1813,7 +1869,7 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
                                 "probe": probe_output(),
                                 "status": status_output(),
                                 "sleep": sync_output("sleep"),
-                                "wake": sync_output("wake"),
+                                "wake": async_output("wake", 0),
                                 "busrecover confirm": sync_output("busrecover"),
                                 "state": recovery_state_output(),
                                 "init": async_output("init", 50),
@@ -1956,7 +2012,7 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
                             output = partial if self.disconnect else {
                                 "version": version_output(), "cfg": cfg_output(),
                                 "probe": probe_output(), "drv": drv_output(),
-                                "wake": sync_output("wake"),
+                                "wake": async_output("wake", 0),
                             }[command]
                             self.buffer.extend(output.encode())
                             return len(payload)
@@ -2133,7 +2189,7 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
                     "probe": probe_output(),
                     "status": status_output(),
                     "sleep": sync_output("sleep"),
-                    "wake": sync_output("wake"),
+                    "wake": async_output("wake", 0),
                     "busrecover confirm": sync_output("busrecover"),
                     "state": recovery_state_output(),
                     "init": async_output("init", 51),

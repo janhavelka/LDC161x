@@ -294,6 +294,25 @@ OperationResult takeResult(LDC161x::LDC161x& driver) {
   return result;
 }
 
+// Runs a complete wake job and consumes its result. Returns the start status
+// when no job was admitted, otherwise the terminal status.
+Status runWake(LDC161x::LDC161x& driver, OperationId operationId = 0xA11EU) {
+  const Status start = driver.startWake(operationId, DEADLINE_MS);
+  if (!start.inProgress()) {
+    return start;
+  }
+  const Status terminal = pollToTerminal(driver);
+  const OperationResult result = takeResult(driver);
+  assertKind(JobKind::WAKE, result);
+  TEST_ASSERT_EQUAL_UINT64(operationId, result.operationId);
+  return terminal;
+}
+
+uint8_t wakeTransfers(DeviceVariant variant) {
+  return static_cast<uint8_t>(
+      (variant == DeviceVariant::LDC1614 ? 4U : 2U) + 1U);
+}
+
 void initialize(LDC161x::LDC161x& driver, FakeLdc161xDevice& fake,
                 const Config& config, OperationId operationId = 1) {
   TEST_ASSERT_TRUE(driver.bind(config).ok());
@@ -311,7 +330,7 @@ void initialize(LDC161x::LDC161x& driver, FakeLdc161xDevice& fake,
 void initializeAndWake(LDC161x::LDC161x& driver, FakeLdc161xDevice& fake,
                        const Config& config, OperationId operationId = 1) {
   initialize(driver, fake, config, operationId);
-  TEST_ASSERT_TRUE(driver.wake().ok());
+  TEST_ASSERT_TRUE(runWake(driver).ok());
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::APPLIED_ACTIVE),
                           static_cast<uint8_t>(driver.appliedConfigState()));
 }
@@ -370,7 +389,8 @@ void test_behavioral_fake_models_shadow_status_unread_and_intb() {
   TEST_ASSERT_FALSE(fake.intbAsserted);
   TEST_ASSERT_EQUAL_HEX16(0, fake.stickyStatusErrors);
   TEST_ASSERT_TRUE((status & cmd::MASK_STATUS_UNREADCONV0) != 0U);
-  TEST_ASSERT_FALSE((fake.statusValue() & cmd::MASK_STATUS_UNREADCONV0) != 0U);
+  // STATUS does not clear UNREADCONVx; only the DATAx_MSB read below does.
+  TEST_ASSERT_TRUE((fake.statusValue() & cmd::MASK_STATUS_UNREADCONV0) != 0U);
 
   const uint16_t msb = directRead(fake, cmd::REG_DATA0_MSB);
   fake.injectConversion(0, 0x07654321U);
@@ -408,11 +428,11 @@ void test_readiness_latches_scan_completion_and_status_keeps_first_error() {
   TEST_ASSERT_TRUE(observed.observed);
   TEST_ASSERT_EQUAL_HEX8(0x0FU, observed.unreadChannels.bits);
   TEST_ASSERT_FALSE(fake.intbAsserted);
-  // Reading STATUS consumes DRDY and UNREADCONV, while preserving the first
-  // snapshot. Polling STATUS again cannot recover that freshness evidence.
+  // Reading STATUS consumes DRDY but not UNREADCONV: a second STATUS read
+  // loses the scan-completion flag and still reports every unread channel.
   TEST_ASSERT_TRUE(driver.readDeviceStatus(observed).ok());
   TEST_ASSERT_FALSE(observed.dataReady);
-  TEST_ASSERT_EQUAL_HEX8(0x00U, observed.unreadChannels.bits);
+  TEST_ASSERT_EQUAL_HEX8(0x0FU, observed.unreadChannels.bits);
 
   fake.injectConversion(0U, 0x00100000U, cmd::MASK_DATA_ERR_AE,
                         cmd::MASK_STATUS_ERR_AHE);
@@ -444,7 +464,7 @@ void test_readiness_latches_scan_completion_and_status_keeps_first_error() {
   TEST_ASSERT_TRUE((fake.unreadMask & 1U) != 0U);
 }
 
-void test_status_observers_consume_acquisition_freshness_but_not_data() {
+void test_status_observers_keep_acquisition_freshness_and_data() {
   for (uint8_t observer = 0U; observer < 3U; ++observer) {
     FakeLdc161xDevice fake;
     LDC161x::LDC161x driver;
@@ -464,14 +484,25 @@ void test_status_observers_consume_acquisition_freshness_but_not_data() {
       snapshot = LDC161x::LDC161x::decodeDeviceStatus(raw);
     }
     TEST_ASSERT_EQUAL_HEX8(1U, snapshot.unreadChannels.bits);
+    // A STATUS observation does not clear UNREADCONVx, so the acquisition
+    // still sees the conversion as unread and reports it fresh.
     TEST_ASSERT_TRUE(driver.startAcquire(config.channels, 112U,
+                                         DEADLINE_MS).inProgress());
+    TEST_ASSERT_TRUE(pollToTerminal(driver).ok());
+    const OperationResult first = takeResult(driver);
+    TEST_ASSERT_EQUAL_HEX8(1U, first.sampleBatch.freshChannels.bits);
+    TEST_ASSERT_EQUAL_HEX8(1U, first.sampleBatch.validChannels.bits);
+    TEST_ASSERT_EQUAL_HEX32(0x00123456U,
+                            first.sampleBatch.channel[0].rawCount28);
+
+    // The DATA read consumed the flag: without a new conversion the next
+    // acquisition is stale.
+    TEST_ASSERT_TRUE(driver.startAcquire(config.channels, 114U,
                                          DEADLINE_MS).inProgress());
     TEST_ASSERT_TRUE(pollToTerminal(driver).ok());
     const OperationResult stale = takeResult(driver);
     TEST_ASSERT_EQUAL_HEX8(0U, stale.sampleBatch.freshChannels.bits);
     TEST_ASSERT_EQUAL_HEX8(0U, stale.sampleBatch.validChannels.bits);
-    TEST_ASSERT_EQUAL_HEX32(0x00123456U,
-                            stale.sampleBatch.channel[0].rawCount28);
     TEST_ASSERT_TRUE(hasSampleQuality(stale.sampleBatch.channel[0].quality,
                                       SampleQualityFlag::STALE));
 
@@ -867,7 +898,7 @@ void test_expected_configuration_register_maps_every_variant_register_and_mask()
         static_cast<uint16_t>(expected.value & expected.mask),
         static_cast<uint16_t>(ldc1612Fake.reg[expected.reg] & expected.mask));
   }
-  TEST_ASSERT_TRUE(ldc1612Driver.wake().ok());
+  TEST_ASSERT_TRUE(runWake(ldc1612Driver).ok());
   TEST_ASSERT_EQUAL_HEX16(
       static_cast<uint16_t>(0x3C81U & CONFIG_MASK),
       static_cast<uint16_t>(ldc1612Fake.reg[cmd::REG_CONFIG] & CONFIG_MASK));
@@ -1559,9 +1590,18 @@ void test_external_owner_one_transfer_service_contract_and_recovery() {
   TEST_ASSERT_FALSE(driver.resultAvailable());
 
   const uint16_t beforeWake = fake.transferCalls;
-  TEST_ASSERT_TRUE(driver.wake().ok());
-  TEST_ASSERT_EQUAL_UINT16(static_cast<uint16_t>(beforeWake + 1U),
-                           fake.transferCalls);
+  const OwnerSlot wakeSlot{91003U, JobKind::WAKE, 850U};
+  TEST_ASSERT_TRUE(
+      driver.startWake(wakeSlot.operationId, wakeSlot.deadlineMs).inProgress());
+  TEST_ASSERT_EQUAL_UINT16(beforeWake, fake.transferCalls);
+  TEST_ASSERT_TRUE(
+      pollOneToTerminal(driver, fake, nowMs, wakeSlot.deadlineMs).ok());
+  OperationResult woken = takeResult(driver);
+  assertCorrelated(wakeSlot, woken);
+  assertOutcome(TerminalOutcome::SUCCESS, woken);
+  TEST_ASSERT_EQUAL_UINT16(
+      static_cast<uint16_t>(beforeWake + wakeTransfers(DeviceVariant::LDC1612)),
+      fake.transferCalls);
 
   fake.clearIo();
   fake.injectConversion(0U, 0x00123456U);
@@ -2224,7 +2264,7 @@ void test_sample_quality_endpoints_watchdog_amplitude_and_status_zero_count() {
   }
 }
 
-void test_sleep_clears_conversion_evidence_and_stale_zero_is_not_range_fault() {
+void test_sleep_keeps_unread_flag_and_wake_drains_stale_zero() {
   FakeLdc161xDevice fake;
   LDC161x::LDC161x driver;
   Config config = makeConfig(fake);
@@ -2238,11 +2278,13 @@ void test_sleep_clears_conversion_evidence_and_stale_zero_is_not_range_fault() {
 
   TEST_ASSERT_TRUE(driver.sleep().ok());
   TEST_ASSERT_FALSE(fake.intbAsserted);
-  TEST_ASSERT_EQUAL_HEX8(0U, fake.unreadMask);
+  // Sleep clears DATA and interrupt evidence but leaves UNREADCONV0 set.
+  TEST_ASSERT_EQUAL_HEX8(0x01U, fake.unreadMask);
   TEST_ASSERT_EQUAL_HEX16(0U, fake.liveMsb[0]);
   TEST_ASSERT_EQUAL_HEX16(0U, fake.liveLsb[0]);
   TEST_ASSERT_FALSE(fake.shadowValid[0]);
-  TEST_ASSERT_TRUE(driver.wake().ok());
+  TEST_ASSERT_TRUE(runWake(driver).ok());
+  TEST_ASSERT_EQUAL_HEX8(0x00U, fake.unreadMask);
 
   const OperationResult result =
       acquire(driver, channelBit(Channel::CH0), 14000U);
@@ -2288,6 +2330,178 @@ void test_sleep_clears_conversion_evidence_and_stale_zero_is_not_range_fault() {
     TEST_ASSERT_FALSE(hasSampleQuality(crossedSample.quality,
                                        CROSSED_RANGE_CASES[index].rejected));
   }
+}
+
+void sleepWithStaleUnread(LDC161x::LDC161x& driver, FakeLdc161xDevice& fake,
+                         uint8_t channelCount) {
+  for (uint8_t ch = 0; ch < channelCount; ++ch) {
+    fake.injectConversion(ch, 0x00200000U + ch);
+  }
+  TEST_ASSERT_TRUE(driver.sleep().ok());
+  TEST_ASSERT_EQUAL_HEX8(static_cast<uint8_t>((1U << channelCount) - 1U),
+                         fake.unreadMask);
+  fake.clearIo();
+}
+
+void test_wake_drains_stale_unread_before_waking_for_both_variants() {
+  static constexpr DeviceVariant VARIANTS[] = {DeviceVariant::LDC1612,
+                                               DeviceVariant::LDC1614};
+  for (DeviceVariant variant : VARIANTS) {
+    const uint8_t channelCount = variant == DeviceVariant::LDC1614 ? 4U : 2U;
+    FakeLdc161xDevice fake;
+    LDC161x::LDC161x driver;
+    Config config = makeConfig(fake, variant, true);
+    initializeAndWake(driver, fake, config);
+    sleepWithStaleUnread(driver, fake, channelCount);
+
+    TEST_ASSERT_TRUE(driver.startWake(0xBEEFU, DEADLINE_MS).inProgress());
+    TEST_ASSERT_EQUAL_UINT16(0U, fake.transferCalls);
+    TEST_ASSERT_TRUE(driver.poll(NOW_MS, 0U).inProgress());
+    TEST_ASSERT_EQUAL_UINT16(0U, fake.transferCalls);
+    for (uint8_t transfer = 0; transfer < wakeTransfers(variant); ++transfer) {
+      const bool drain = transfer < channelCount;
+      const ExpectedStage expected =
+          drain ? ExpectedStage{JobPhase::DRAIN_STALE_DATA,
+                                cmd::regDataMsb(transfer),
+                                static_cast<Channel>(transfer)}
+                : ExpectedStage{JobPhase::WRITE_FINAL_CONFIG, cmd::REG_CONFIG,
+                                Channel::NONE};
+      assertStage(expected, driver.jobProgress());
+      TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::APPLIED_SLEEPING),
+                              static_cast<uint8_t>(driver.appliedConfigState()));
+      const Status status = driver.poll(NOW_MS, 1U);
+      TEST_ASSERT_EQUAL_UINT16(transfer + 1U, fake.transferCalls);
+      const FakeLdc161xDevice::Transfer& logged = fake.transferLog[transfer];
+      TEST_ASSERT_EQUAL_HEX8(expected.reg, logged.reg);
+      if (drain) {
+        TEST_ASSERT_TRUE(status.inProgress());
+        TEST_ASSERT_EQUAL_UINT8(
+            static_cast<uint8_t>(FakeLdc161xDevice::TransferKind::READ),
+            static_cast<uint8_t>(logged.kind));
+        // The chip is asleep: DATA reads as zero and only its flag clears.
+        TEST_ASSERT_EQUAL_HEX16(0U, logged.value);
+        TEST_ASSERT_EQUAL_HEX8(
+            static_cast<uint8_t>(((1U << channelCount) - 1U) &
+                                 ~((1U << (transfer + 1U)) - 1U)),
+            fake.unreadMask);
+      } else {
+        TEST_ASSERT_TRUE(status.ok());
+        TEST_ASSERT_EQUAL_UINT8(
+            static_cast<uint8_t>(FakeLdc161xDevice::TransferKind::WRITE),
+            static_cast<uint8_t>(logged.kind));
+        TEST_ASSERT_EQUAL_HEX16(0U,
+                                logged.value & cmd::MASK_CFG_SLEEP_MODE_EN);
+      }
+    }
+    TEST_ASSERT_FALSE(driver.jobProgress().active);
+    const OperationResult woken = takeResult(driver);
+    assertKind(JobKind::WAKE, woken);
+    assertOutcome(TerminalOutcome::SUCCESS, woken);
+    TEST_ASSERT_EQUAL_UINT64(0xBEEFU, woken.operationId);
+    TEST_ASSERT_FALSE(woken.hasSampleBatch);
+    TEST_ASSERT_TRUE(hasEffect(woken.effects, EffectFlag::READ_SIDE_EFFECTS));
+    TEST_ASSERT_TRUE(hasEffect(woken.effects, EffectFlag::PARTIAL_WRITE));
+    TEST_ASSERT_EQUAL_UINT8(wakeTransfers(variant),
+                            woken.finalProgress.completedTransfers);
+    TEST_ASSERT_EQUAL_UINT8(wakeTransfers(variant),
+                            woken.finalProgress.maximumTransfers);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::APPLIED_ACTIVE),
+                            static_cast<uint8_t>(driver.appliedConfigState()));
+
+    // Before the first conversion after wake, no channel is fresh and the
+    // sleep-cleared zero is reported as stale, not as an under-range sample.
+    const ChannelMask all = config.channels;
+    const OperationResult beforeConversion = acquire(driver, all, 0xC001U);
+    TEST_ASSERT_EQUAL_HEX8(0U, beforeConversion.sampleBatch.statusBefore.unreadChannels.bits);
+    TEST_ASSERT_EQUAL_HEX8(0U, beforeConversion.sampleBatch.freshChannels.bits);
+    TEST_ASSERT_EQUAL_HEX8(0U, beforeConversion.sampleBatch.validChannels.bits);
+    for (uint8_t ch = 0; ch < channelCount; ++ch) {
+      const ChannelSample& sample = beforeConversion.sampleBatch.channel[ch];
+      TEST_ASSERT_EQUAL_HEX32(0U, sample.rawCount28);
+      TEST_ASSERT_TRUE(hasSampleQuality(sample.quality, SampleQualityFlag::STALE));
+      TEST_ASSERT_FALSE(
+          hasSampleQuality(sample.quality, SampleQualityFlag::UNDER_RANGE));
+    }
+
+    // The first completed conversion is fresh and valid.
+    for (uint8_t ch = 0; ch < channelCount; ++ch) {
+      fake.injectConversion(ch, 0x00210000U + ch);
+    }
+    const OperationResult afterConversion = acquire(driver, all, 0xC002U);
+    TEST_ASSERT_EQUAL_HEX8(all.bits, afterConversion.sampleBatch.freshChannels.bits);
+    TEST_ASSERT_EQUAL_HEX8(all.bits, afterConversion.sampleBatch.validChannels.bits);
+    TEST_ASSERT_EQUAL_HEX32(0x00210000U,
+                            afterConversion.sampleBatch.channel[0].rawCount28);
+  }
+}
+
+void test_wake_start_rules_failures_cancel_and_deadline_leave_chip_asleep() {
+  FakeLdc161xDevice fake;
+  LDC161x::LDC161x driver;
+  Config config = makeConfig(fake, DeviceVariant::LDC1612, true);
+
+  assertCode(Err::NOT_BOUND, driver.startWake(1U, DEADLINE_MS));
+  TEST_ASSERT_TRUE(driver.bind(config).ok());
+  assertCode(Err::CONFIG_DIRTY, driver.startWake(1U, DEADLINE_MS));
+  TEST_ASSERT_EQUAL_UINT16(0U, fake.transferCalls);
+  driver.end();
+  initialize(driver, fake, config);
+  assertCode(Err::INVALID_PARAM, driver.startWake(0U, DEADLINE_MS));
+  TEST_ASSERT_TRUE(driver.startApplyConfig(2U, DEADLINE_MS).inProgress());
+  assertCode(Err::BUSY, driver.startWake(3U, DEADLINE_MS));
+  TEST_ASSERT_TRUE(pollToTerminal(driver).ok());
+  (void)takeResult(driver);
+
+  // Already active: OK with no job, no result and no I2C.
+  TEST_ASSERT_TRUE(runWake(driver).ok());
+  fake.clearIo();
+  TEST_ASSERT_TRUE(driver.startWake(4U, DEADLINE_MS).ok());
+  TEST_ASSERT_FALSE(driver.jobProgress().active);
+  TEST_ASSERT_FALSE(driver.resultAvailable());
+  TEST_ASSERT_EQUAL_UINT16(0U, fake.transferCalls);
+
+  // A failed drain read stops before the CONFIG write: the chip stays asleep
+  // and trusted, with no configuration fault.
+  for (uint8_t failAt = 1U; failAt <= 2U; ++failAt) {
+    sleepWithStaleUnread(driver, fake, 2U);
+    const uint16_t sleepingConfig = fake.reg[cmd::REG_CONFIG];
+    fake.failOnTransfer(failAt, Status::Error(Err::I2C_TIMEOUT, "drain", -9));
+    assertCode(Err::I2C_TIMEOUT, runWake(driver, 10U + failAt));
+    TEST_ASSERT_EQUAL_UINT16(failAt, fake.transferCalls);
+    TEST_ASSERT_EQUAL_HEX16(sleepingConfig, fake.reg[cmd::REG_CONFIG]);
+    TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::APPLIED_SLEEPING),
+                            static_cast<uint8_t>(driver.appliedConfigState()));
+    TEST_ASSERT_FALSE(driver.configFault().valid);
+    fake.clearIo();
+    TEST_ASSERT_TRUE(runWake(driver, 20U + failAt).ok());
+    TEST_ASSERT_EQUAL_HEX8(0U, fake.unreadMask);
+  }
+
+  // Cancellation and deadline expiry are bus-silent and leave the chip asleep.
+  sleepWithStaleUnread(driver, fake, 2U);
+  TEST_ASSERT_TRUE(driver.startWake(30U, DEADLINE_MS).inProgress());
+  TEST_ASSERT_TRUE(driver.poll(NOW_MS, 1U).inProgress());
+  TEST_ASSERT_TRUE(driver.cancelJob().ok());
+  TEST_ASSERT_EQUAL_UINT16(1U, fake.transferCalls);
+  OperationResult cancelled = takeResult(driver);
+  assertKind(JobKind::WAKE, cancelled);
+  assertOutcome(TerminalOutcome::CANCELLED, cancelled);
+  TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::APPLIED_SLEEPING),
+                          static_cast<uint8_t>(driver.appliedConfigState()));
+
+  TEST_ASSERT_TRUE(driver.startWake(31U, NOW_MS + 5U).inProgress());
+  TEST_ASSERT_TRUE(driver.poll(NOW_MS, 1U).inProgress());
+  const uint16_t beforeExpiry = fake.transferCalls;
+  assertCode(Err::TIMEOUT, driver.poll(NOW_MS + 5U, 255U));
+  TEST_ASSERT_EQUAL_UINT16(beforeExpiry, fake.transferCalls);
+  OperationResult expired = takeResult(driver);
+  assertOutcome(TerminalOutcome::TIMED_OUT, expired);
+  TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::APPLIED_SLEEPING),
+                          static_cast<uint8_t>(driver.appliedConfigState()));
+  TEST_ASSERT_FALSE(driver.configFault().valid);
+  TEST_ASSERT_TRUE(runWake(driver, 32U).ok());
+  TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::APPLIED_ACTIVE),
+                          static_cast<uint8_t>(driver.appliedConfigState()));
 }
 
 void test_identity_fence_survives_raw_writes_reset_failures_and_cancellation() {
@@ -2420,7 +2634,7 @@ void test_update_rebind_end_and_repeated_lifecycle_are_zero_i2c_and_revisioned()
   LDC161x::LDC161x driver;
   Config firstConfig = makeConfig(first);
   initialize(driver, first, firstConfig);
-  TEST_ASSERT_TRUE(driver.wake().ok());
+  TEST_ASSERT_TRUE(runWake(driver).ok());
   first.clearIo();
 
   Config forbiddenWhileActive = firstConfig;
@@ -2496,17 +2710,18 @@ void test_owner_safe_single_transfer_and_diagnostic_dirty_contracts() {
   initialize(driver, fake, config);
   fake.clearIo();
 
-  TEST_ASSERT_TRUE(driver.wake().ok());
-  TEST_ASSERT_EQUAL_UINT16(1, fake.transferCalls);
+  TEST_ASSERT_TRUE(runWake(driver).ok());
+  const uint16_t wake = wakeTransfers(DeviceVariant::LDC1612);
+  TEST_ASSERT_EQUAL_UINT16(wake, fake.transferCalls);
   fake.injectConversion(0, 0x00123456U);
   DeviceStatus status;
   TEST_ASSERT_TRUE(driver.readDeviceStatus(status).ok());
-  TEST_ASSERT_EQUAL_UINT16(2, fake.transferCalls);
+  TEST_ASSERT_EQUAL_UINT16(wake + 1U, fake.transferCalls);
   TEST_ASSERT_TRUE(driver.sleep().ok());
-  TEST_ASSERT_EQUAL_UINT16(3, fake.transferCalls);
+  TEST_ASSERT_EQUAL_UINT16(wake + 2U, fake.transferCalls);
 
   TEST_ASSERT_TRUE(driver.writeRegister16(cmd::REG_CONFIG, cmd::CONFIG_DEFAULT).ok());
-  TEST_ASSERT_EQUAL_UINT16(4, fake.transferCalls);
+  TEST_ASSERT_EQUAL_UINT16(wake + 3U, fake.transferCalls);
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::DIRTY),
                           static_cast<uint8_t>(driver.appliedConfigState()));
   const ConfigFault rawFault = driver.configFault();
@@ -2620,21 +2835,22 @@ void test_single_transfer_boundaries_confirmed_nack_and_lifecycle_cleanup() {
   TEST_ASSERT_TRUE(driver.sleep().ok());
   TEST_ASSERT_EQUAL_UINT16(initTransfers(DeviceVariant::LDC1612),
                            fake.transferCalls);
-  TEST_ASSERT_TRUE(driver.wake().ok());
-  TEST_ASSERT_EQUAL_UINT16(initTransfers(DeviceVariant::LDC1612) + 1U,
-                           fake.transferCalls);
+  TEST_ASSERT_TRUE(runWake(driver).ok());
+  const uint16_t woken = static_cast<uint16_t>(
+      initTransfers(DeviceVariant::LDC1612) +
+      wakeTransfers(DeviceVariant::LDC1612));
+  TEST_ASSERT_EQUAL_UINT16(woken, fake.transferCalls);
   fake.injectConversion(0, 0x00123456U);
   ready = false;
   observed = DeviceStatus{};
   TEST_ASSERT_TRUE(driver.readDataReady(ready, observed).ok());
   TEST_ASSERT_TRUE(ready);
   TEST_ASSERT_TRUE(observed.observed);
-  TEST_ASSERT_EQUAL_UINT16(initTransfers(DeviceVariant::LDC1612) + 2U,
-                           fake.transferCalls);
-  TEST_ASSERT_TRUE(driver.wake().ok());
+  TEST_ASSERT_EQUAL_UINT16(woken + 1U, fake.transferCalls);
+  // Already awake: no job and no I2C.
+  TEST_ASSERT_TRUE(runWake(driver).ok());
   TEST_ASSERT_TRUE(driver.sleep().ok());
-  TEST_ASSERT_EQUAL_UINT16(initTransfers(DeviceVariant::LDC1612) + 3U,
-                           fake.transferCalls);
+  TEST_ASSERT_EQUAL_UINT16(woken + 2U, fake.transferCalls);
   TEST_ASSERT_TRUE(driver.sleep().ok());
 
   fake.reg[cmd::REG_DRIVE_CURRENT1] =
@@ -2677,7 +2893,7 @@ void test_single_transfer_boundaries_confirmed_nack_and_lifecycle_cleanup() {
   TEST_ASSERT_FALSE(applyNack.configFault.valid);
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::APPLIED_SLEEPING),
                           static_cast<uint8_t>(driver.appliedConfigState()));
-  assertCode(Err::I2C_NACK_ADDR, driver.wake());
+  assertCode(Err::I2C_NACK_ADDR, runWake(driver));
   TEST_ASSERT_EQUAL_HEX16(priorConfig, fake.reg[cmd::REG_CONFIG]);
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::APPLIED_SLEEPING),
                           static_cast<uint8_t>(driver.appliedConfigState()));
@@ -2685,8 +2901,10 @@ void test_single_transfer_boundaries_confirmed_nack_and_lifecycle_cleanup() {
 
   fake.acceptedAddress = 0x2AU;
   fake.clearIo();
-  fake.failOnTransfer(1U, FORCED_WRITE, true);
-  assertCode(FORCED_WRITE.code, driver.wake());
+  // Transfers 1-2 drain DATA0/DATA1; transfer 3 is the waking CONFIG write.
+  fake.failOnTransfer(wakeTransfers(DeviceVariant::LDC1612), FORCED_WRITE,
+                      true);
+  assertCode(FORCED_WRITE.code, runWake(driver));
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(AppliedConfigState::DIRTY),
                           static_cast<uint8_t>(driver.appliedConfigState()));
   TEST_ASSERT_TRUE(hasEffect(driver.configFault().effects,
@@ -3096,7 +3314,7 @@ int main() {
   RUN_TEST(test_status_and_public_type_contracts);
   RUN_TEST(test_behavioral_fake_models_shadow_status_unread_and_intb);
   RUN_TEST(test_readiness_latches_scan_completion_and_status_keeps_first_error);
-  RUN_TEST(test_status_observers_consume_acquisition_freshness_but_not_data);
+  RUN_TEST(test_status_observers_keep_acquisition_freshness_and_data);
   RUN_TEST(test_public_config_validation_is_pure_and_matches_bind_contract);
   RUN_TEST(test_bind_is_zero_i2c_and_validates_complete_explicit_profile);
   RUN_TEST(test_selected_channel_count_limits_apply_to_both_variants_and_modes);
@@ -3123,7 +3341,9 @@ int main() {
   RUN_TEST(test_ldc1614_acquire_failure_cancel_deadline_and_fresh_stale_paths);
   RUN_TEST(test_acquire_reports_overrun_without_invalidating_coherent_sample);
   RUN_TEST(test_sample_quality_endpoints_watchdog_amplitude_and_status_zero_count);
-  RUN_TEST(test_sleep_clears_conversion_evidence_and_stale_zero_is_not_range_fault);
+  RUN_TEST(test_sleep_keeps_unread_flag_and_wake_drains_stale_zero);
+  RUN_TEST(test_wake_drains_stale_unread_before_waking_for_both_variants);
+  RUN_TEST(test_wake_start_rules_failures_cancel_and_deadline_leave_chip_asleep);
   RUN_TEST(test_identity_fence_survives_raw_writes_reset_failures_and_cancellation);
   RUN_TEST(test_ldc1612_binding_rejects_ldc1614_only_registers_and_masks);
   RUN_TEST(test_dirty_unknown_invalidation_rejects_acquire_and_matching_return_replays_all);

@@ -490,6 +490,28 @@ Status LDC161x::startAcquire(ChannelMask channels, OperationId operationId,
                    maximum);
 }
 
+Status LDC161x::startWake(OperationId operationId, uint64_t deadlineMs) {
+  if (!_bound) {
+    return Status::Error(Err::NOT_BOUND, "Driver not bound");
+  }
+  if (operationId == 0U) {
+    return Status::Error(Err::INVALID_PARAM, "Operation id must be nonzero");
+  }
+  if (_progress.active) {
+    return Status::Error(Err::BUSY, "Operation active");
+  }
+  if (_appliedState == AppliedConfigState::APPLIED_ACTIVE) {
+    return Status::Ok();
+  }
+  if (_appliedState != AppliedConfigState::APPLIED_SLEEPING) {
+    return Status::Error(Err::CONFIG_DIRTY,
+                         "Applied configuration is not trusted");
+  }
+  // One DATAx_MSB read per physical channel, then the CONFIG write.
+  return _startJob(JobKind::WAKE, ChannelMask{}, operationId, deadlineMs,
+                   static_cast<uint8_t>(_configuredChannelCount() + 1U));
+}
+
 Status LDC161x::_startJob(JobKind kind, ChannelMask channels,
                           OperationId operationId, uint64_t deadlineMs,
                           uint8_t maximumTransfers) {
@@ -537,6 +559,11 @@ Status LDC161x::_startJob(JobKind kind, ChannelMask channels,
       _progress.phase = JobPhase::READ_STATUS_BEFORE;
       _progress.registerAddress = cmd::REG_STATUS;
       break;
+    case JobKind::WAKE:
+      _progress.phase = JobPhase::DRAIN_STALE_DATA;
+      _progress.registerAddress = cmd::regDataMsb(0U);
+      _progress.channel = Channel::CH0;
+      break;
     default:
       _clearActiveJob();
       return Status::Error(Err::INVALID_PARAM, "Invalid operation kind");
@@ -579,12 +606,16 @@ Status LDC161x::poll(uint64_t nowMs, uint8_t maxTransfers) {
       fairShareMs < _config.i2cTimeoutMs ? fairShareMs
                                         : _config.i2cTimeoutMs);
   while (_progress.active && remaining > 0U) {
-    Status status =
-        _progress.kind == JobKind::ACQUIRE
-            ? _pollAcquire(nowMs, remaining, transferTimeoutMs)
-            : _pollInitializeOrApply(
-                  nowMs, remaining, transferTimeoutMs,
-                  _progress.kind == JobKind::RESET_AND_REAPPLY);
+    Status status;
+    if (_progress.kind == JobKind::ACQUIRE) {
+      status = _pollAcquire(nowMs, remaining, transferTimeoutMs);
+    } else if (_progress.kind == JobKind::WAKE) {
+      status = _pollWake(nowMs, remaining, transferTimeoutMs);
+    } else {
+      status = _pollInitializeOrApply(
+          nowMs, remaining, transferTimeoutMs,
+          _progress.kind == JobKind::RESET_AND_REAPPLY);
+    }
     if (!status.ok() && !status.inProgress()) {
       return status;
     }
@@ -871,6 +902,68 @@ Status LDC161x::_pollAcquire(uint64_t nowMs,
   return Status::Error(Err::IN_PROGRESS, "Operation in progress");
 }
 
+Status LDC161x::_pollWake(uint64_t nowMs, uint8_t& remainingTransfers,
+                          uint32_t transferTimeoutMs) {
+  const uint8_t channelCount = _configuredChannelCount();
+  while (_progress.active && remainingTransfers > 0U) {
+    if (_jobStep < channelCount) {
+      // Sleep cleared DATA but left UNREADCONVx set. A DATAx_MSB read clears
+      // the flag; the chip is asleep, so no new conversion can set it again
+      // before the CONFIG write below.
+      const uint8_t index = _jobStep;
+      _progress.phase = JobPhase::DRAIN_STALE_DATA;
+      _progress.registerAddress = cmd::regDataMsb(index);
+      _progress.channel = static_cast<Channel>(index);
+      uint16_t discarded = 0;
+      Status status = _readRegister(cmd::regDataMsb(index), discarded,
+                                    transferTimeoutMs);
+      --remainingTransfers;
+      ++_progress.completedTransfers;
+      if (!status.ok()) {
+        if (transferFailureMayHaveReachedDevice(status)) {
+          _progress.effects |= effectFlag(EffectFlag::READ_SIDE_EFFECTS);
+        }
+        return _finishJob(outcomeForFailure(status), status, nowMs);
+      }
+      _progress.effects |= effectFlag(EffectFlag::READ_SIDE_EFFECTS);
+      ++_jobStep;
+      const bool moreDrain = _jobStep < channelCount;
+      _progress.phase =
+          moreDrain ? JobPhase::DRAIN_STALE_DATA : JobPhase::WRITE_FINAL_CONFIG;
+      _progress.registerAddress =
+          moreDrain ? cmd::regDataMsb(_jobStep) : cmd::REG_CONFIG;
+      _progress.channel =
+          moreDrain ? static_cast<Channel>(_jobStep) : Channel::NONE;
+      continue;
+    }
+
+    _progress.phase = JobPhase::WRITE_FINAL_CONFIG;
+    _progress.registerAddress = cmd::REG_CONFIG;
+    _progress.channel = Channel::NONE;
+    Status status =
+        _writeRegister(cmd::REG_CONFIG, buildConfigRegister(_config, false),
+                       transferTimeoutMs);
+    --remainingTransfers;
+    ++_progress.completedTransfers;
+    if (!status.ok()) {
+      if (transferFailureMayHaveReachedDevice(status)) {
+        _progress.effects |= effectFlag(EffectFlag::INDETERMINATE_WRITE);
+        _appliedState = AppliedConfigState::DIRTY;
+        _recordConfigFault(status, JobPhase::WRITE_FINAL_CONFIG,
+                           cmd::REG_CONFIG, Channel::NONE, _progress.effects);
+      }
+      return _finishJob(outcomeForFailure(status), status, nowMs);
+    }
+    _progress.effects |= effectFlag(EffectFlag::PARTIAL_WRITE);
+    _lastWritePhase = JobPhase::WRITE_FINAL_CONFIG;
+    _lastWriteRegister = cmd::REG_CONFIG;
+    _lastWriteChannel = Channel::NONE;
+    _appliedState = AppliedConfigState::APPLIED_ACTIVE;
+    return _finishJob(TerminalOutcome::SUCCESS, Status::Ok(), nowMs);
+  }
+  return Status::Error(Err::IN_PROGRESS, "Operation in progress");
+}
+
 Status LDC161x::_finishJob(TerminalOutcome outcome, const Status& status,
                            uint64_t completedUptimeMs) {
   const JobKind kind = _progress.kind;
@@ -1150,36 +1243,6 @@ Status LDC161x::sleep() {
     return status;
   }
   _appliedState = AppliedConfigState::APPLIED_SLEEPING;
-  return Status::Ok();
-}
-
-Status LDC161x::wake() {
-  if (!_bound) {
-    return Status::Error(Err::NOT_BOUND, "Driver not bound");
-  }
-  if (_progress.active) {
-    return Status::Error(Err::BUSY, "Operation active");
-  }
-  if (_appliedState == AppliedConfigState::APPLIED_ACTIVE) {
-    return Status::Ok();
-  }
-  if (_appliedState != AppliedConfigState::APPLIED_SLEEPING) {
-    return Status::Error(Err::CONFIG_DIRTY,
-                         "Applied configuration is not trusted");
-  }
-  Status status =
-      _writeRegister(cmd::REG_CONFIG, buildConfigRegister(_config, false),
-                     _config.i2cTimeoutMs);
-  if (!status.ok()) {
-    if (transferFailureMayHaveReachedDevice(status)) {
-      _appliedState = AppliedConfigState::DIRTY;
-      _recordConfigFault(
-          status, JobPhase::WRITE_FINAL_CONFIG, cmd::REG_CONFIG, Channel::NONE,
-          effectFlag(EffectFlag::INDETERMINATE_WRITE));
-    }
-    return status;
-  }
-  _appliedState = AppliedConfigState::APPLIED_ACTIVE;
   return Status::Ok();
 }
 

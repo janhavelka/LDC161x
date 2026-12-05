@@ -217,8 +217,11 @@ void initializeAndWake(ldc161x_cli::Cli& cli, LDC161x::LDC161x& device,
                        CliFixture& fixture) {
   initializeToSleeping(cli, device, fixture);
   TEST_ASSERT_EQUAL_UINT8(
-      static_cast<uint8_t>(ldc161x_cli::PromptAction::PRINT),
+      static_cast<uint8_t>(ldc161x_cli::PromptAction::NONE),
       static_cast<uint8_t>(cli.processCommand("wake")));
+  TEST_ASSERT_EQUAL_UINT8(
+      static_cast<uint8_t>(ldc161x_cli::PromptAction::PRINT),
+      static_cast<uint8_t>(serviceToIdle(cli, fixture)));
   TEST_ASSERT_EQUAL_UINT8(
       static_cast<uint8_t>(LDC161x::AppliedConfigState::APPLIED_ACTIVE),
       static_cast<uint8_t>(device.appliedConfigState()));
@@ -369,6 +372,7 @@ void test_cli_cooperative_probe_scan_watch_and_machine_evidence() {
   cli.processCommand("init");
   serviceToIdle(cli, fixture);
   cli.processCommand("wake");
+  serviceToIdle(cli, fixture);
   fixture.fake.injectConversion(0, 0x01234567U);
   cli.processCommand("read 0x01");
   serviceToIdle(cli, fixture);
@@ -761,6 +765,14 @@ void test_cli_lifecycle_recovery_cancellation_failure_and_cached_result_paths() 
   serviceToIdle(cli, fixture);
   TEST_ASSERT_TRUE(contains(fixture, "command=resetreapply"));
   cli.processCommand("wake");
+  serviceToIdle(cli, fixture);
+  TEST_ASSERT_TRUE(contains(fixture, "kind=WAKE outcome=SUCCESS"));
+  TEST_ASSERT_TRUE(contains(fixture, "phase=WRITE_FINAL_CONFIG reg=0x1A"));
+  fixture.clearOutput();
+  cli.processCommand("wake");
+  TEST_ASSERT_TRUE(contains(fixture, "wake already_active=1"));
+  TEST_ASSERT_TRUE(
+      contains(fixture, "CLI result: command=wake session=0 outcome=SUCCESS code=0"));
   cli.processCommand("sleep");
   cli.processCommand("invalidate confirm");
   TEST_ASSERT_TRUE(contains(fixture, "command=invalidate outcome=SUCCESS"));

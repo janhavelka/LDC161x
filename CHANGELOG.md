@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Renamed the package, include directory, namespace and driver class from
   `LDC1614` to `LDC161x`. Example build macros now use the `LDC161X_` prefix.
   Select the exact chip with `DeviceVariant::LDC1612` or `DeviceVariant::LDC1614`.
+- Replaced `wake()` with the poll-driven job
+  `startWake(operationId, deadlineMs)` (`JobKind::WAKE`, new phase
+  `JobPhase::DRAIN_STALE_DATA`). While the chip is still asleep it reads
+  `DATAx_MSB` of every physical channel, then writes the waking CONFIG value:
+  3 transfers on LDC1612, 5 on LDC1614. It returns `OK` without admitting a
+  job when the chip is already active. The example `wake` command is now a
+  scheduled job in both CLIs and prints `wake already_active=1` when no job
+  was needed; the HIL runner checks it as a job.
 
 ### Added
 
@@ -44,10 +52,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   divided sensor-input period within the declared frequency/clock bounds.
 - Correct the native device model's scan-complete data-ready and sticky
   first-error behavior; add focused timing/readiness regressions.
-- Model STATUS clearing unread-conversion flags and remove the diagnostic
-  sample-rate command's destructive pre-read in both frameworks. Readiness
-  now uses per-channel freshness from the acquisition itself, including
-  fresh channels before the end of a sequential scan.
+- Remove the diagnostic sample-rate command's destructive pre-read in both
+  frameworks. Readiness now uses per-channel freshness from the acquisition
+  itself, including fresh channels before the end of a sequential scan.
+- The first acquisition after wake no longer reports a channel fresh before a
+  conversion on it has completed. Sleep clears DATA but not `UNREADCONVx`, so
+  the old one-write wake left the flags set and the sleep-cleared zero was
+  reported fresh and decoded as UNDER_RANGE. LDC1612 bench reads on
+  2026-12-05: STATUS `0x000C` after sleep, `0x0000` after the DATA0 and DATA1
+  MSB reads while asleep, `0x0000` immediately after wake and `0x404C` 0.2 s
+  later.
+- The native device model now follows the datasheet and the bench: a STATUS
+  read and sleep entry leave `UNREADCONVx` set; only a `DATAx_MSB` read clears
+  it. Tests that relied on STATUS clearing the flags now assert the hardware
+  behavior.
 - Reject incomplete or contradictory HIL batch, chip identity, and firmware
   provenance evidence, and bound host receive/transcript memory with visible
   failure when exhausted.

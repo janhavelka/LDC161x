@@ -140,11 +140,10 @@ full initialization, is the simple isolated design pattern to qualify.
   was overwritten before it was read.
 - Entering sleep clears DATA, latched error status, and INTB evidence. Treat it
   as a destructive acquisition boundary and do not expect a pre-sleep sample
-  to remain available after wake. The datasheet does not state that sleep
-  clears `UNREADCONVx`; the first acquisition after wake can report stale
-  unread evidence, so allow at least one full conversion frame (settle plus
-  conversion time of every selected channel) after wake before trusting
-  freshness.
+  to remain available after wake. Sleep does not clear `UNREADCONVx`;
+  `startWake()` clears it with one `DATAx_MSB` read per physical channel while
+  the chip is asleep, so the first acquisition after wake reports a channel
+  fresh only once a conversion on it has completed since wake.
 - A failed or cancelled write sequence can leave hardware partially changed or
   indeterminate. Inspect the terminal operation result and configuration fault;
   do not publish cached configuration as verified hardware state.

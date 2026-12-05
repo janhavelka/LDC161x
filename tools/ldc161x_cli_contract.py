@@ -115,7 +115,7 @@ COMMAND_SPECS = (
     _spec("APPLY", "Lifecycle", "apply", (), ("apply [deadline_ms]",), "CORE_JOB", output_keys=("command", "session", "deadline_ms", "outcome", "code")),
     _spec("RESET_REAPPLY", "Lifecycle", "resetreapply", (), ("resetreapply [ms] confirm",), "CORE_JOB", "CONFIRM_MUTATION", output_keys=("command", "session", "deadline_ms", "outcome", "code")),
     _spec("SLEEP", "Lifecycle", "sleep", (), ("sleep",), "ONE_TRANSFER"),
-    _spec("WAKE", "Lifecycle", "wake", (), ("wake",), "ONE_TRANSFER"),
+    _spec("WAKE", "Lifecycle", "wake", (), ("wake",), "CORE_JOB", output_keys=("command", "session", "deadline_ms", "outcome", "code", "already_active")),
     _spec("CANCEL", "Lifecycle", "cancel", ("stop",), ("cancel / stop",), "CACHE_ONLY", output_keys=("command", "outcome", "code", "session")),
     _spec("JOB", "Lifecycle", "job", ("progress",), ("job / progress",), "CACHE_ONLY", output_keys=("active", "session", "kind", "phase", "transfers", "maximum", "requested", "completed", "deadline_ms")),
     _spec("RESULT", "Lifecycle", "result", (), ("result",), "CACHE_ONLY", output_keys=("command", "session", "kind", "outcome", "effects", "revision", "phase", "reg", "channel", "transfers", "maximum", "code", "detail", "msg")),

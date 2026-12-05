@@ -149,9 +149,9 @@ static constexpr CommandSpec COMMAND_SPECS[] = {
      ExecutionKind::ONE_TRANSFER, FixtureRequirement::ANY,
      "command outcome code"},
     {CommandId::WAKE, "wake", "", "wake",
-     "Leave sleep with one bounded write", HelpSection::LIFECYCLE, CommandSafety::SAFE,
-     ExecutionKind::ONE_TRANSFER, FixtureRequirement::ANY,
-     "command outcome code"},
+     "Clear stale unread flags, then leave sleep", HelpSection::LIFECYCLE, CommandSafety::SAFE,
+     ExecutionKind::CORE_JOB, FixtureRequirement::ANY,
+     "command session deadline_ms outcome code already_active"},
     {CommandId::CANCEL, "cancel", "stop", "cancel / stop",
      "Bus-silently cancel active CLI work", HelpSection::LIFECYCLE, CommandSafety::SAFE,
      ExecutionKind::CACHE_ONLY, FixtureRequirement::ANY,
@@ -481,6 +481,7 @@ const char* jobName(LDC161x::JobKind kind) {
     case LDC161x::JobKind::APPLY_CONFIG: return "APPLY_CONFIG";
     case LDC161x::JobKind::RESET_AND_REAPPLY: return "RESET_AND_REAPPLY";
     case LDC161x::JobKind::ACQUIRE: return "ACQUIRE";
+    case LDC161x::JobKind::WAKE: return "WAKE";
   }
   return "UNKNOWN";
 }
@@ -530,6 +531,7 @@ const char* phaseName(LDC161x::JobPhase phase) {
     case LDC161x::JobPhase::READ_DATA_MSB: return "READ_DATA_MSB";
     case LDC161x::JobPhase::READ_DATA_LSB: return "READ_DATA_LSB";
     case LDC161x::JobPhase::READ_STATUS_AFTER: return "READ_STATUS_AFTER";
+    case LDC161x::JobPhase::DRAIN_STALE_DATA: return "DRAIN_STALE_DATA";
   }
   return "UNKNOWN";
 }
@@ -1923,6 +1925,8 @@ LDC161x::Status Ldc161xIdfCli::scheduleCommandJob(CommandId command,
     status = _device.startResetAndReapply(operation, deadline);
   } else if (kind == LDC161x::JobKind::ACQUIRE) {
     status = _device.startAcquire(channels, operation, deadline);
+  } else if (kind == LDC161x::JobKind::WAKE) {
+    status = _device.startWake(operation, deadline);
   } else {
     return LDC161x::Status::Error(LDC161x::Err::INVALID_PARAM,
                                   "Unsupported CLI job kind");
@@ -3595,14 +3599,33 @@ PromptAction Ldc161xIdfCli::handleCommand(CommandId id, const ParsedLine& line) 
     return status.inProgress() ? PromptAction::NONE : promptActionForCurrentState();
   }
 
-  if (id == CommandId::SLEEP || id == CommandId::WAKE) {
-    if (line.argc != 1U) return usage(id == CommandId::SLEEP ? "sleep" : "wake");
-    status = id == CommandId::SLEEP ? _device.sleep() : _device.wake();
+  if (id == CommandId::SLEEP) {
+    if (line.argc != 1U) return usage("sleep");
+    status = _device.sleep();
     printStatus(status);
     printf("CLI result: command=%s outcome=%s code=%u\n", commandName(id),
            status.ok() ? "SUCCESS" : "FAILED",
            static_cast<unsigned>(status.code));
     return promptActionForCurrentState();
+  }
+
+  if (id == CommandId::WAKE) {
+    if (line.argc != 1U) return usage("wake");
+    status = scheduleCommandJob(id, LDC161x::JobKind::WAKE,
+                                LDC161x::ChannelMask{},
+                                static_cast<uint32_t>(JOB_DEADLINE_MS));
+    if (status.ok()) {
+      // startWake() admits no job when the chip is already awake.
+      printf("wake already_active=1\n");
+      printStatus(status);
+      printf("CLI result: command=%s session=0 outcome=SUCCESS code=0\n",
+             commandName(id));
+    } else if (!status.inProgress()) {
+      printStatus(status);
+      printf("CLI result: command=%s session=0 outcome=FAILED code=%u\n",
+             commandName(id), static_cast<unsigned>(status.code));
+    }
+    return status.inProgress() ? PromptAction::NONE : promptActionForCurrentState();
   }
 
   if (id == CommandId::CANCEL) {

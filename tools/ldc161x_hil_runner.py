@@ -200,8 +200,11 @@ ASYNC_CANONICAL_COMMANDS = frozenset(
     if spec.execution in ASYNC_EXECUTION_CLASSES
 )
 IMMEDIATE_RESULT_COMMANDS = frozenset(
-    ("bind", "end", "sleep", "wake", "cancel", "invalidate", "busrecover")
+    ("bind", "end", "sleep", "cancel", "invalidate", "busrecover")
 )
+# startWake() admits no job when the chip is already awake; the CLI then
+# reports this explicit token and an immediate session=0 result.
+WAKE_ALREADY_ACTIVE_PATTERN = re.compile(r"\bwake already_active=1\b")
 SCHEDULED_OPERATION_PATTERN = re.compile(
     r"\bCLI scheduled:\s*command=([a-z_]+)\s+session=(\d+)\b",
     re.IGNORECASE,
@@ -1647,6 +1650,14 @@ def command_semantic_failure(
                     channel != 255):
                 return "successful acquisition result is internally inconsistent"
             return None
+        if kind == "WAKE":
+            # One DATAx_MSB drain per physical channel, then the CONFIG write.
+            if (maximum not in (3, 5) or effects != 0x03 or
+                    effect_names != "READ_SIDE_EFFECTS|PARTIAL_WRITE" or
+                    phase != "WRITE_FINAL_CONFIG" or register != 0x1A or
+                    channel != 255):
+                return "successful wake result is internally inconsistent"
+            return None
         return "terminal result reported an unknown operation kind"
 
     if canonical == "drv":
@@ -2095,15 +2106,28 @@ def classify_command(
     if command_is_async(command):
         scheduled_matches = list(SCHEDULED_OPERATION_PATTERN.finditer(parsed_output))
         terminal_matches = list(TERMINAL_RESULT_PATTERN.finditer(parsed_output))
-        if len(scheduled_matches) != 1 or len(terminal_matches) != 1:
+        already_awake = (
+            canonical == "wake" and not scheduled_matches and
+            len(terminal_matches) == 1 and
+            len(WAKE_ALREADY_ACTIVE_PATTERN.findall(parsed_output)) == 1
+        )
+        if already_awake:
+            terminal = terminal_matches[0]
+            if (terminal.group(1).lower() != "wake" or terminal.group(2) != "0" or
+                    terminal.group(3).upper() != "SUCCESS" or
+                    int(terminal.group(4)) != 0):
+                return "FAIL", "already-awake wake did not report SUCCESS/code=0"
+        elif len(scheduled_matches) != 1 or len(terminal_matches) != 1:
             return "FAIL", "missing scheduled or terminal CLI session envelope"
-        scheduled = scheduled_matches[0]
+        scheduled = scheduled_matches[0] if not already_awake else None
         terminal = terminal_matches[0]
-        if scheduled.group(1).lower() != canonical or terminal.group(1).lower() != canonical:
+        if already_awake:
+            pass
+        elif scheduled.group(1).lower() != canonical or terminal.group(1).lower() != canonical:
             return "FAIL", "scheduled/result command does not match the requested command"
-        if scheduled.group(2) != terminal.group(2):
+        elif scheduled.group(2) != terminal.group(2):
             return "FAIL", "scheduled and terminal session IDs differ"
-        if terminal.start() < scheduled.end():
+        elif terminal.start() < scheduled.end():
             return "FAIL", "terminal CLI result preceded its scheduled session"
         if terminal.group(3).upper() != "SUCCESS" or int(terminal.group(4)) != 0:
             if expected_failure_match is not None:

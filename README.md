@@ -201,7 +201,7 @@ is also capped by `Config::i2cTimeoutMs`, so their worst-case timeout sum cannot
 exceed the remaining time observed at that poll boundary. Time does not
 advance inside the library and there are no sleeps or yields.
 
-Single-transfer methods such as `wake()` and `readDeviceStatus()` have no job
+Single-transfer methods such as `sleep()` and `readDeviceStatus()` have no job
 deadline. Their callbacks receive `Config::i2cTimeoutMs`. When the application
 also has a whole-request deadline, its transport must check the remaining time,
 cap the callback timeout, and report a late completion. Include any bus-lock
@@ -213,7 +213,8 @@ One instruction is one physical transport callback.
 
 | Class | API | Maximum callbacks | Scheduling contract |
 | --- | --- | ---: | --- |
-| Steady state | `readDeviceStatus`, `readDataReady`, `sleep`, `wake`, `readInitDriveCurrent`, raw register read/write | 0 or 1 per call | Bounded by the injected callback timeout; no retry. INTB observation may be bus-silent. |
+| Steady state | `readDeviceStatus`, `readDataReady`, `sleep`, `readInitDriveCurrent`, raw register read/write | 0 or 1 per call | Bounded by the injected callback timeout; no retry. INTB observation may be bus-silent. |
+| Wake | `startWake` | 3 for LDC1612; 5 for LDC1614 | One DATAx_MSB read per physical channel while asleep, then the CONFIG write. No job when already active. |
 | Acquisition | `startAcquire` | `2 + 2N`, up to 10 for four channels | STATUS before, MSB/LSB per selected channel, STATUS after; caller budgets each poll. |
 | Configuration apply | `startApplyConfig` | 13 for LDC1612; 23 for LDC1614 | Multi-poll write procedure; failure/cancel may leave partial or indeterminate hardware state. |
 | Initialization | `startInitialize` | 15 for LDC1612; 25 for LDC1614 | Two identity reads plus complete configuration replay. |
@@ -235,7 +236,7 @@ framework and never receive blind retries.
 Initialization, apply, and reset/reapply finish in sleep mode. Their successful
 writes establish the applied profile; they do not read configuration registers
 back. Use the example `verify` command or an external diagnostic with
-`expectedConfigurationRegister()` when readback is required, then call `wake()`
+`expectedConfigurationRegister()` when readback is required, then run `startWake()`
 before acquiring samples. A successful acquisition reports protocol completion;
 check its masks and quality before using the measurements.
 
@@ -326,12 +327,13 @@ Matching identity after return is not treated as proof that configuration
 survived; initialization replays the complete desired profile.
 
 Entering sleep is destructive to conversion evidence: DATA values, latched
-error status, and INTB assertion are no longer available. The datasheet does
-not state that sleep clears `UNREADCONVx`, so the first acquisition after wake
-can report stale unread evidence for DATA that sleep cleared. Wake and acquire
-only after the application has accepted that boundary, and allow at least one
-full conversion frame (settle plus conversion time of every selected channel)
-after wake before trusting freshness.
+error status, and INTB assertion are no longer available. Sleep does not clear
+`UNREADCONVx`: on an LDC1612 a flag set before sleep was still set while
+asleep. `startWake()` therefore reads `DATAx_MSB` of every physical channel
+while the chip is still asleep, which clears those flags, before it writes the
+waking CONFIG value. After wake, an acquisition reports a channel fresh only
+once a conversion on it has completed; until then it reports the selected
+channels stale instead of presenting the sleep-cleared zero as a new sample.
 
 Do not infer a stuck shared bus from ESP-IDF 5.5.x raw detail 259 or retry only
 the failed register. If controller reconstruction and idle-high lines do not

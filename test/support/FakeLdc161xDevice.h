@@ -15,8 +15,11 @@ namespace cmd = LDC161x::cmd;
 /// The fixture deliberately models the destructive DATA/STATUS behavior that a
 /// flat register array misses: DATAx_MSB latches the matching LSB, consumes the
 /// channel's unread indication, and can clear channel error/INTB evidence;
-/// STATUS returns a snapshot and clears sticky error/INTB and UNREADCONV
-/// evidence (SNOA959 sections 1.2 and 2.1).
+/// STATUS returns a snapshot and clears sticky error bits, ERR_CHAN, DRDY and
+/// INTB, but not UNREADCONVx (datasheet SNOSCY9A pp. 27, 47). Sleep entry
+/// clears DATA and pending interrupt evidence but leaves UNREADCONVx set. Both
+/// match LDC1612 bench reads: STATUS 0x404C then 0x000C while active, 0x000C
+/// after sleep, and 0x0000 only after DATA0_MSB and DATA1_MSB reads.
 struct FakeLdc161xDevice {
   using Status = LDC161x::Status;
   using Err = LDC161x::Err;
@@ -307,7 +310,6 @@ private:
       stickyStatusErrors = 0;
       errorChannel = 0;
       dataReadyLatched = false;
-      unreadMask = 0U;
       intbAsserted = false;
       return;
     }
@@ -337,7 +339,9 @@ private:
     }
     if (targetReg == cmd::REG_CONFIG &&
         (value & cmd::MASK_CFG_SLEEP_MODE_EN) != 0U) {
+      const uint8_t unreadBeforeSleep = unreadMask;
       clearConversionEvidence();
+      unreadMask = unreadBeforeSleep;
     }
   }
 

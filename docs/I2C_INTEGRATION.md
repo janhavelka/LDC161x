@@ -102,7 +102,7 @@ worst-case timeout sum cannot exceed the remaining time observed at the poll
 boundary. The driver never sleeps, yields,
 retries, or advances its own clock.
 
-Direct one-transfer methods such as `wake()` and `sleep()` take the configured
+Direct one-transfer methods such as `sleep()` and `readDeviceStatus()` take the configured
 callback timeout but no absolute deadline. When a larger application request
 covers them, check its original deadline before admission, clip the physical
 timeout to the remaining time, and check actual completion time in the
@@ -115,7 +115,8 @@ another application timestamp when actual callback completion time is needed.
 
 | Class | Bound |
 | --- | --- |
-| One-transfer steady state | STATUS/readiness, sleep/wake, init-drive read, raw read/write: no more than one callback. |
+| One-transfer steady state | STATUS/readiness, sleep, init-drive read, raw read/write: no more than one callback. |
+| Wake | One DATAx_MSB read per physical channel while asleep, then the CONFIG write: 3 callbacks for LDC1612 or 5 for LDC1614. |
 | Acquisition | STATUS-before + MSB/LSB per selected channel + STATUS-after: `2 + 2N`, maximum 10. |
 | Apply | 13 callbacks for LDC1612 or 23 for LDC1614. |
 | Initialize | Two identity reads plus apply: 15 or 25 callbacks. |
@@ -184,11 +185,11 @@ LDC reads are not observationally neutral:
 
 Entering sleep also destroys conversion evidence: DATA values, latched error
 status, and INTB assertion are cleared. Treat sleep as an explicit acquisition
-boundary rather than a reversible pause of the last sample. The datasheet does
-not state that sleep clears `UNREADCONVx`; the first acquisition after wake can
-report stale unread evidence, so allow at least one full conversion frame
-(settle plus conversion time of every selected channel) after wake before
-trusting freshness.
+boundary rather than a reversible pause of the last sample. Sleep does not
+clear `UNREADCONVx`, so `startWake()` clears the stale flags with one
+`DATAx_MSB` read per physical channel while the chip is still asleep, then
+wakes it. The first acquisition after wake reports a channel fresh only after
+a conversion on it has completed since wake.
 
 `startAcquire()` therefore owns the complete protocol: STATUS before DATA,
 MSB then LSB for each channel, and STATUS after DATA. Its fixed `SampleBatch`
