@@ -1,6 +1,6 @@
 # 02 - Name the pending-conversion evidence for what it is
 
-**Status: NOT STARTED.** Read [the execution index](README.md) first. Its
+**Status: DONE in `776a20c`; see the index table.** Read [the execution index](README.md) first. Its
 verified facts, implementation rules and CI closeout are part of this prompt.
 Prerequisite: prompt 01 is committed. Record the fetched execution baseline.
 

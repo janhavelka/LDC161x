@@ -1,6 +1,6 @@
 # LDC161x follow-up implementation sequence
 
-Prepared: 2026-12-05. **Status: 01 and 03 DONE; 02 IN PROGRESS.** These files
+Prepared: 2026-12-05. **Status: 01-03 DONE.** These files
 are executable engineering instructions. The status table records each
 resolution and its separate software and hardware evidence.
 
@@ -37,7 +37,7 @@ the lead owns Git mutations when subagents are used.
 | Order | Finding | Requested work | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [01](01_wake_freshness.md) | After `wake()`, the first acquisition can mark sleep-cleared zero DATA as FRESH because `UNREADCONVx` survives sleep. | Never report FRESH unless a conversion completed after wake; make the test model match the hardware. | None | DONE in `dded2b3`: `startWake()` job drains stale flags while asleep. Software: 64/64 native tests, runner 87 tests, CI 7/7 on `c52444c`. Hardware (COM3 LDC1612, 2026-12-05): flags survive sleep (`0x000C`), drained to `0x0000` before wake, first read after wake `fresh=0x00`, 0.11 s later `fresh=0x03 valid=0x03`; HIL PASS 82/82 on clean `c52444c`. |
-| [02](02_pending_conversion_naming.md) | `SampleQualityFlag::DATA_LOST` and `overrunChannels` name a pending newer conversion as data loss. | Rename to what the bit means in the unreleased 4.0.0, with no deprecated aliases. | 01 | NOT STARTED |
+| [02](02_pending_conversion_naming.md) | `SampleQualityFlag::DATA_LOST` and `overrunChannels` name a pending newer conversion as data loss. | Rename to what the bit means in the unreleased 4.0.0, with no deprecated aliases. | 01 | DONE in `776a20c`: `NEWER_CONVERSION_PENDING`, `newerConversionPending`, CLI key `newer_pending=`. Software: 64/64 native tests, runner 87 tests, CI 7/7 on `776a20c`. Hardware (COM3): clean `776a20c` firmware prints the new keys; the HIL gate passed and the 12 h soak started on 2026-12-05. |
 | [03](03_boot_init_console_timeout.md) | Boot-time `init` in the Arduino example timed out on ESP32-S3 when no host had the USB console open. | Make the boot `init` independent of console blocking without losing logged output. | None | DONE in `c52444c`, note corrected in `9ac4eff`: 4096-byte HWCDC TX buffer. Hardware (COM3): before, no-host boot `init` TIMED_OUT at 4138 ms after 1 transfer (2 runs); after, SUCCESS at 140 ms with 15/15 transfers (2 runs). A host opening the port 8 s after boot receives no boot output. HIL PASS 82/82 on clean `c52444c`. ESP-IDF console unchanged (does not block). |
 
 Run 01 before 02, because both change the acquisition quality evidence and its
