@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SD, power/restart, address/variant, cancellation, and shared-bus faults.
 - Standalone compilation of every packaged public header, packaged version
   and ESP-IDF input checks, and time limits for package-consumer checks.
+- ESP-IDF I2C procedure for this chip in `docs/IDF_PORT.md`: bus
+  requirements from the datasheet, new-master bus and device setup, the
+  ESP32-S3 400 kHz timing correction with its bench evidence, local native
+  builds, hardware bring-up, and how to diagnose speed-dependent failures.
+- Repository-only implementation promptsets in `docs/prompts/` for the open
+  wake-freshness, pending-conversion naming and boot-console findings. The
+  hygiene check allows that directory; `idf_component.yml` excludes it.
 
 ### Fixed
 

@@ -31,7 +31,9 @@ and gives no API to change it. The LDC1612 on the bench board needed about
 through a linker wrap of an ESP-IDF HAL function. Both builds pass
 `-Wl,--wrap=_i2c_hal_set_bus_timing`; without it the link fails. An
 application with its own ESP32-S3 bus owner needs the same correction or a
-bus clock of 355 kHz or less.
+bus clock of 355 kHz or less. The
+[ESP-IDF I2C procedure](../../docs/IDF_PORT.md#i2c-procedure-for-the-ldc1612ldc1614-on-esp-idf)
+covers bus setup, this correction, bring-up and failure diagnosis.
 Building alone does not flash hardware. For a prepared fixture, add
 `--target upload --upload-port "<port>"` to the selected build command, then
 open its serial monitor at 115200 baud.

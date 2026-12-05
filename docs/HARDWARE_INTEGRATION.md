@@ -27,7 +27,7 @@ read.
 | Signal | Integration rule |
 | --- | --- |
 | VDD | Supply 2.7 V to 3.6 V and verify tolerance, startup, ripple, and brownout behavior on the target. |
-| SCL/SDA | Use 10-400 kHz and external pull-ups sized for capacitance and voltage domain; verify repeated START on a logic analyzer. The application owns bus setup, locking, timeout, and recovery. The datasheet requires an SCL low time of at least 1.3 us. On ESP32-S3, ESP-IDF's master gives a 300 ns SDA hold and a 1.25 us SCL low time at 400 kHz; an LDC1612 on the 2026-12-04 bench board failed every transaction until the hold reached about 350 ns. Raise both (see `examples/esp32/I2cMasterTransport.cpp`) or run at 355 kHz or less. |
+| SCL/SDA | Use 10-400 kHz and external pull-ups sized for capacitance and voltage domain; verify repeated START on a logic analyzer. The application owns bus setup, locking, timeout, and recovery. The datasheet requires an SCL low time of at least 1.3 us. On ESP32-S3, ESP-IDF's master gives a 300 ns SDA hold and a 1.25 us SCL low time at 400 kHz; an LDC1612 on the 2026-12-04 bench board failed every transaction until the hold reached about 350 ns. Raise both (see the [ESP-IDF I2C procedure](IDF_PORT.md#esp32-s3-timing-at-400-khz)) or run at 355 kHz or less. |
 | ADDR | Low selects `0x2A`; high selects `0x2B`. Do not let it float. |
 | SD | Low is normal operation and high is shutdown. Do not let it float. The application owns this pin and must invalidate the driver's applied-state belief after device power loss or reset. |
 | CLKIN | Tie to ground for the internal oscillator. An external clock must stay within 2-40 MHz including tolerance, with 40-60% duty cycle. |

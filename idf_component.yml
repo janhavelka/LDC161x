@@ -13,6 +13,7 @@ dependencies:
 files:
   exclude:
     - "docs/reports/**/*"
+    - "docs/prompts/**/*"
     - "docs/reference/extracted-md/**/*"
     - "docs/reference/application_notes/**/*"
     - "docs/reference/howto_guides/**/*"

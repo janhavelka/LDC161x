@@ -10,7 +10,9 @@ cited hardware evidence and vendor references. Start with the repository
   integration checklist.
 - [I2C owner integration](I2C_INTEGRATION.md) - injected transport, owner deadlines/budgets,
   cancellation, result identity, applied-state, and recovery contracts.
-- [Native ESP-IDF integration](IDF_PORT.md) - component and diagnostic example boundaries.
+- [Native ESP-IDF integration](IDF_PORT.md) - component and diagnostic example boundaries,
+  and the ESP-IDF I2C procedure for this chip: bus setup, ESP32-S3 400 kHz
+  timing correction, local builds, bring-up and failure diagnosis.
 - [HIL validation](HIL_VALIDATION.md) - hardware-in-the-loop procedure and evidence matrix.
 - [Validation status](VALIDATION_STATUS.md) - repeatable release checks,
   retained evidence boundaries, and hardware evidence still required.
@@ -58,8 +60,10 @@ material are deliberately excluded from the public site.
 
 The repository-only [`reports/`](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md)
 archive retains only canonical structured HIL evidence and its SHA-256-bound raw
-serial captures. Superseded experiments, generated reports, consumer-specific
-ledgers, and one-time implementation instructions remain available through Git
+serial captures. Open implementation work is kept as executable promptsets in
+the repository-only [`prompts/`](https://github.com/janhavelka/LDC161x/blob/main/docs/prompts/README.md)
+directory, each with its status and resolution record. Superseded experiments,
+generated reports and consumer-specific ledgers remain available through Git
 history instead of the current tree. Current behavior is defined by the public
 headers, root README, maintained guides above, and changelog. Hardware readiness
 still requires the evidence defined by the HIL procedure.
