@@ -1002,7 +1002,7 @@ SampleBatch LDC161x::_buildAcquisition(uint64_t completedUptimeMs) const {
   batch.configRevision = _configRevision;
   batch.freshChannels.bits = static_cast<uint8_t>(
       _scratchStatusBefore.unreadChannels.bits & batch.selectedChannels.bits);
-  batch.overrunChannels.bits = static_cast<uint8_t>(
+  batch.newerConversionPending.bits = static_cast<uint8_t>(
       _scratchStatusAfter.unreadChannels.bits & batch.selectedChannels.bits);
 
   for (uint8_t index = 0; index < _configuredChannelCount(); ++index) {
@@ -1050,8 +1050,9 @@ SampleBatch LDC161x::_buildAcquisition(uint64_t completedUptimeMs) const {
         sample.quality |= sampleQualityFlag(SampleQualityFlag::ZERO_COUNT);
       }
     }
-    if ((batch.overrunChannels.bits & bit) != 0U) {
-      sample.quality |= sampleQualityFlag(SampleQualityFlag::DATA_LOST);
+    if ((batch.newerConversionPending.bits & bit) != 0U) {
+      sample.quality |=
+          sampleQualityFlag(SampleQualityFlag::NEWER_CONVERSION_PENDING);
     }
 
     const SampleQualityFlags invalidFlags =

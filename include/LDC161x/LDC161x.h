@@ -130,7 +130,11 @@ enum class SampleQualityFlag : uint16_t {
   WATCHDOG = 1U << 4,           ///< DATA or STATUS watchdog fault attributed to this channel.
   AMPLITUDE_SUSPECT = 1U << 5,  ///< DATA/STATUS amplitude fault; sample is invalid.
   ZERO_COUNT = 1U << 6,         ///< STATUS zero-count was attributed to the channel.
-  DATA_LOST = 1U << 7,          ///< New conversion pending after this coherent sample was read.
+  NEWER_CONVERSION_PENDING = 1U << 7,  ///< STATUS-after UNREADCONVx: a newer conversion
+                                       ///< completed after the coherent DATAx_MSB/LSB
+                                       ///< read. It does not invalidate the sample and
+                                       ///< nothing was lost. An unread conversion
+                                       ///< overwritten before the read is not detected.
   CONFIG_UNKNOWN = 1U << 8,     ///< Compatibility-only; never emitted. Use AppliedConfigState.
 };
 
@@ -164,13 +168,17 @@ struct ChannelSample {
 /// routes. Zero-count has no DATA route and can latch after STATUS-before then
 /// be cleared by DATAx_MSB before it is decoded. With routes disabled,
 /// validChannels means fresh with no decoded range/silicon error, not
-/// fault-free silicon. Overrun/DATA_LOST is orthogonal and can coexist.
+/// fault-free silicon. A pending newer conversion (newerConversionPending,
+/// NEWER_CONVERSION_PENDING) is orthogonal and can coexist.
 struct SampleBatch {
   ChannelMask selectedChannels{};  ///< Channels requested by the owner.
   ChannelMask validChannels{};     ///< Fresh samples with no decoded range/silicon error.
   ChannelMask freshChannels{};     ///< Channels with pre-read unread evidence.
   ChannelMask errorChannels{};     ///< Channels with decoded error quality.
-  ChannelMask overrunChannels{};   ///< Newer conversion pending after channel read.
+  ChannelMask newerConversionPending{};  ///< STATUS-after UNREADCONVx: a newer conversion
+                                         ///< completed after the coherent DATAx_MSB/LSB
+                                         ///< read. Nothing was lost; an unread conversion
+                                         ///< overwritten before the read is not detected.
   DeviceStatus statusBefore{};     ///< STATUS captured before DATA reads.
   DeviceStatus statusAfter{};      ///< STATUS captured after DATA reads.
   ChannelSample channel[4]{};      ///< Fixed storage indexed by physical channel.
@@ -317,10 +325,12 @@ class LDC161x {
   /// de-asserts INTB; retain the returned snapshots if that evidence matters.
   /// STATUS reads do not clear UNREADCONVx; reading DATAx_MSB clears it for
   /// that channel, so channels outside the requested subset keep their unread
-  /// flags. An overrun bit means a newer conversion completed after the
-  /// coherent DATAx_MSB/LSB read; it does not detect an unread conversion that
-  /// was overwritten before the read. After startWake(), a channel is fresh
-  /// only once a conversion on it has completed since wake.
+  /// flags. newerConversionPending and NEWER_CONVERSION_PENDING mean that
+  /// STATUS-after shows UNREADCONVx for a channel the job just read: a newer
+  /// conversion completed after the coherent DATAx_MSB/LSB read and nothing
+  /// was lost. They cannot detect an unread conversion that was overwritten
+  /// before the read. After startWake(), a channel is fresh only once a
+  /// conversion on it has completed since wake.
   /// @param channels Nonempty subset of configured channels to read.
   /// @param operationId Nonzero caller correlation identity.
   /// @param deadlineMs Immutable absolute deadline on the owner timeline. The

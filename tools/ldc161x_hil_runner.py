@@ -447,7 +447,7 @@ COMMAND_EVIDENCE_PATTERNS = {
         re.compile(
             r"\bbatch type=SEQUENTIAL_READOUT\s+selected=0x[0-9a-f]{2}\s+"
             r"valid=0x[0-9a-f]{2}\s+fresh=0x[0-9a-f]{2}\s+"
-            r"error=0x[0-9a-f]{2}\s+overrun=0x[0-9a-f]{2}\b.*\bsimultaneous=0\b",
+            r"error=0x[0-9a-f]{2}\s+newer_pending=0x[0-9a-f]{2}\b.*\bsimultaneous=0\b",
             re.IGNORECASE,
         ),
         re.compile(r"\bstatus_before=0x[0-9a-f]{4}\s+observed=[01]\b", re.IGNORECASE),
@@ -457,7 +457,7 @@ COMMAND_EVIDENCE_PATTERNS = {
         re.compile(
             r"\bbatch type=SEQUENTIAL_READOUT\s+selected=0x[0-9a-f]{2}\s+"
             r"valid=0x[0-9a-f]{2}\s+fresh=0x[0-9a-f]{2}\s+"
-            r"error=0x[0-9a-f]{2}\s+overrun=0x[0-9a-f]{2}\b.*\bsimultaneous=0\b",
+            r"error=0x[0-9a-f]{2}\s+newer_pending=0x[0-9a-f]{2}\b.*\bsimultaneous=0\b",
             re.IGNORECASE,
         ),
         re.compile(r"\bsample channel=\d+\s+msb=0x[0-9a-f]{4}\s+lsb=0x[0-9a-f]{4}\b", re.IGNORECASE),
@@ -642,8 +642,8 @@ SENSOR_CONDITION_PATTERNS = [
     for pattern in (
         r"\berr=1\b",
         r"\b(?:errUR|errOR|errWD|errAmp|ur|or|wd|ah|al|zc)=1\b",
-        # overrun= is not listed: it means a newer conversion completed after
-        # the coherent DATA read, which is reported evidence, not a fault.
+        # newer_pending= is not listed: it means a newer conversion completed
+        # after the coherent DATA read, which is reported evidence, not a fault.
         r"\b(?:error|bounds_fail)=(?:0x0*[1-9a-f][0-9a-f]*|[1-9][0-9]*)\b",
     )
 ]
@@ -1038,14 +1038,15 @@ def batch_evidence_failure(command: str, output: str, fixture: str) -> Optional[
     header, failure = unique_match(re.compile(
         r"^batch type=SEQUENTIAL_READOUT selected=0x([0-9a-f]{2}) "
         r"valid=0x([0-9a-f]{2}) fresh=0x([0-9a-f]{2}) "
-        r"error=0x([0-9a-f]{2}) overrun=0x([0-9a-f]{2}) "
+        r"error=0x([0-9a-f]{2}) newer_pending=0x([0-9a-f]{2}) "
         r"revision=([1-9][0-9]*) completed_ms=\d+ simultaneous=0\s*$",
         re.IGNORECASE | re.MULTILINE), output, "sample batch")
     if failure is not None:
         return failure
     assert header is not None
-    selected, valid, fresh, error, overrun = (int(header.group(i), 16) for i in range(1, 6))
-    if selected == 0 or selected & ~0x0F or any(mask & ~selected for mask in (valid, fresh, error, overrun)):
+    selected, valid, fresh, error, newer_pending = (int(header.group(i), 16) for i in range(1, 6))
+    if selected == 0 or selected & ~0x0F or any(
+            mask & ~selected for mask in (valid, fresh, error, newer_pending)):
         return "batch masks contain unselected or unsupported channels"
     tokens = normalized_command(command).split()
     if len(tokens) == 2:
@@ -1077,8 +1078,8 @@ def batch_evidence_failure(command: str, output: str, fixture: str) -> Optional[
         statuses.append(raw_status)
     unread_masks = [sum(1 << channel for channel in range(4) if status & (8 >> channel))
                     for status in statuses]
-    if fresh != (unread_masks[0] & selected) or overrun != (unread_masks[1] & selected):
-        return "batch freshness/overrun masks disagree with raw STATUS unread evidence"
+    if fresh != (unread_masks[0] & selected) or newer_pending != (unread_masks[1] & selected):
+        return "batch fresh/newer_pending masks disagree with raw STATUS unread evidence"
     rows = list(re.finditer(
         r"^sample channel=(\d+) msb=0x([0-9a-f]{4}) lsb=0x([0-9a-f]{4}) "
         r"raw=0x([0-9a-f]{7}) raw28=0x([0-9a-f]{7}) quality=0x([0-9a-f]{4}) "
@@ -1107,14 +1108,14 @@ def batch_evidence_failure(command: str, output: str, fixture: str) -> Optional[
                                       (32, 0x0600), (64, 0x0100)):
                 if statuses[0] & status_mask:
                     expected_quality |= flag
-        if overrun & bit:
+        if newer_pending & bit:
             expected_quality |= 0x80
         if quality != expected_quality:
             return "sample quality contradicts DATA flags/count or attributed pre-read STATUS"
         if (quality & ~0xFF or bool(quality & 1) == bool(quality & 2) or
                 bool(quality & 1) != bool(fresh & bit) or
                 bool(quality & 0x7C) != bool(error & bit) or
-                bool(quality & 0x80) != bool(overrun & bit) or
+                bool(quality & 0x80) != bool(newer_pending & bit) or
                 (quality & 0x7E == 0) != bool(valid & bit)):
             return "sample quality does not reconcile with batch masks"
         try:
@@ -1977,11 +1978,11 @@ def command_semantic_failure(
         if canonical == "samplerate":
             if match.group(6) is None or match.group(7) is None:
                 return "samplerate readiness evidence is missing"
-            # overrun=1 means a newer conversion completed after the coherent
-            # DATA read; it is reported evidence, not a rejection reason.
+            # newer_pending=1 means a newer conversion completed after the
+            # coherent DATA read; it is reported evidence, not a rejection reason.
             samples = list(re.finditer(
                 r"^samplerate_sample=(\d+) selected=1 valid=1 fresh=1 error=0 "
-                r"overrun=[01] within_bounds=1 frequency_hz=(\d+(?:\.\d+)?) code=0\s*$",
+                r"newer_pending=[01] within_bounds=1 frequency_hz=(\d+(?:\.\d+)?) code=0\s*$",
                 output, re.IGNORECASE | re.MULTILINE))
             if (len(re.findall(r"^samplerate_sample=", output, re.MULTILINE)) != requested or
                     [int(sample.group(1)) for sample in samples] != list(range(requested))):

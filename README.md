@@ -257,7 +257,7 @@ Every result includes:
 
 Successful acquisition results additionally include:
 
-- selected, valid, fresh, error, and overrun channel masks;
+- selected, valid, fresh, error, and newer-conversion-pending channel masks;
 - the pre-DATA and post-DATA STATUS snapshots;
 - raw 28-bit count, raw register words, and silicon-level quality flags per
   selected channel;
@@ -274,18 +274,20 @@ The device has destructive read behavior:
 - a new conversion can overwrite unread data while a chunked read is active.
 
 For that reason acquisition always reads STATUS before DATA, preserves both
-STATUS snapshots, and reports the overrun (`DATA_LOST`) flag. DATAx is read
-MSB before LSB, so an overrun observed afterward means a newer conversion
-is pending; it does not invalidate the coherent pair already captured. The
-flag does not detect an unread conversion that was overwritten before the
-read, so rejecting overruns does not guarantee that every conversion was
-captured. Fresh under-range zero and over-range `0x0FFFFFFF` are classified
-even when corresponding device reporting bits are disabled; stale zero is not
+STATUS snapshots, and reports a pending newer conversion
+(`newerConversionPending`, `NEWER_CONVERSION_PENDING`). DATAx is read MSB
+before LSB, so STATUS-after showing `UNREADCONVx` for a channel the job just
+read means a newer conversion completed after the coherent DATAx_MSB/LSB read.
+Nothing was lost, and the flag does not invalidate the coherent pair already
+captured. It cannot detect an unread conversion that was overwritten before
+the read, so its absence does not prove that every conversion was captured. Fresh
+under-range zero and over-range `0x0FFFFFFF` are classified even when
+corresponding device reporting bits are disabled; stale zero is not
 misreported as a range fault. When routed and observed, watchdog, amplitude,
-zero-count, stale, and overrun (`DATA_LOST`) conditions remain visible
+zero-count, stale, and pending-newer-conversion conditions remain visible
 separately from transport success. `validChannels` means fresh with no decoded
 range/silicon error, not proof that every silicon fault route was enabled;
-overrun (`DATA_LOST`) is orthogonal and can coexist. Disabled `ERROR_CONFIG`
+`NEWER_CONVERSION_PENDING` is orthogonal and can coexist. Disabled `ERROR_CONFIG`
 routes can hide evidence, and zero-count can latch after STATUS-before then be cleared by the matching
 DATAx_MSB read. `errorChannels` and per-channel quality retain every cause the
 driver can observe. Configuration

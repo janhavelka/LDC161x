@@ -248,7 +248,7 @@ class Ldc161xIdfCli {
     uint32_t valid = 0;
     uint32_t fresh = 0;
     uint32_t errors = 0;
-    uint32_t overruns = 0;
+    uint32_t newerPending = 0;
     uint32_t boundsFailures = 0;
     double minimumHz = 0.0;
     double maximumHz = 0.0;

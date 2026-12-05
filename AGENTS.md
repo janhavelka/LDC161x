@@ -168,8 +168,8 @@ struct Status {
   sensor-frequency bounds.
 - Support single-channel continuous and multi-channel sequential modes, typed deglitch bandwidth, sleep/active transitions, and software reset.
 - DATA reads follow MSB-before-LSB coherency and preserve STATUS/DATA/UNREAD/INTB destructive-read evidence.
-- Acquisition publishes fixed-size selected/valid/fresh/error/overrun masks,
-  explicit quality, pre/post STATUS, and the owner-supplied terminal poll
+- Acquisition publishes fixed-size selected/valid/fresh/error and
+  newer-conversion-pending masks, explicit quality, pre/post STATUS, and the owner-supplied terminal poll
   boundary timestamp. Applications timestamp again after `poll()` if they need
   wall-clock completion time.
 - Multi-channel results are sequential readout batches, never claimed simultaneous frames.

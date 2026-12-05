@@ -140,9 +140,9 @@ one transfer per service pass. Transport errors terminate the session. It
 accepts a sample only when the requested channel is selected, valid, fresh,
 fault-free, and within the configured sensor-frequency bounds; its output
 retains readiness snapshot and check-count evidence. It never busy-waits.
-`overrun=1` is reported but does not reject a sample: it means a newer
-conversion completed after the coherent DATA MSB/LSB read, and it does not
-detect a lost conversion.
+`newer_pending=1` is reported but does not reject a sample: it means a newer
+conversion completed after the coherent DATA MSB/LSB read and nothing was
+lost. It cannot detect an unread conversion overwritten before the read.
 Acquisition output explicitly says `SEQUENTIAL_READOUT`, includes both STATUS
 snapshots and all masks, and never claims simultaneous samples.
 

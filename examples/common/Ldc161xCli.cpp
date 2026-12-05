@@ -145,7 +145,7 @@ static constexpr CommandSpec COMMAND_SPECS[] = {
     {CommandId::READ, "read", "acquire", "read / acquire [mask]",
      "Acquire one sequential readout batch", HelpSection::MEASUREMENTS, CommandSafety::SAFE,
      ExecutionKind::CORE_JOB, FixtureRequirement::NO_SENSOR_OK,
-     "command session mask outcome code selected valid fresh error overrun revision completed_ms status_before status_after"},
+     "command session mask outcome code selected valid fresh error newer_pending revision completed_ms status_before status_after"},
     {CommandId::LAST, "last", "", "last [channel]",
      "Show the cached complete sample batch", HelpSection::MEASUREMENTS, CommandSafety::SAFE,
      ExecutionKind::CACHE_ONLY, FixtureRequirement::SENSOR_REQUIRED,
@@ -1242,7 +1242,8 @@ void Cli::printQuality(LDC161x::SampleQualityFlags quality) const {
       {LDC161x::SampleQualityFlag::WATCHDOG, "WATCHDOG"},
       {LDC161x::SampleQualityFlag::AMPLITUDE_SUSPECT, "AMPLITUDE_SUSPECT"},
       {LDC161x::SampleQualityFlag::ZERO_COUNT, "ZERO_COUNT"},
-      {LDC161x::SampleQualityFlag::DATA_LOST, "DATA_LOST"},
+      {LDC161x::SampleQualityFlag::NEWER_CONVERSION_PENDING,
+       "NEWER_CONVERSION_PENDING"},
       {LDC161x::SampleQualityFlag::CONFIG_UNKNOWN, "CONFIG_UNKNOWN"},
   };
   for (const auto& item : names) {
@@ -1362,13 +1363,13 @@ void Cli::printRegisterValue(uint8_t reg, uint16_t value,
 
 void Cli::printBatch(const LDC161x::SampleBatch& batch) const {
   printf("batch type=SEQUENTIAL_READOUT selected=0x%02X valid=0x%02X fresh=0x%02X "
-         "error=0x%02X overrun=0x%02X revision=%lu completed_ms=%" PRIu64
+         "error=0x%02X newer_pending=0x%02X revision=%lu completed_ms=%" PRIu64
          " simultaneous=0\n",
          static_cast<unsigned>(batch.selectedChannels.bits),
          static_cast<unsigned>(batch.validChannels.bits),
          static_cast<unsigned>(batch.freshChannels.bits),
          static_cast<unsigned>(batch.errorChannels.bits),
-         static_cast<unsigned>(batch.overrunChannels.bits),
+         static_cast<unsigned>(batch.newerConversionPending.bits),
          static_cast<unsigned long>(batch.configRevision),
          batch.completedUptimeMs);
   printDeviceStatus(batch.statusBefore, "status_before");
@@ -2098,7 +2099,7 @@ void Cli::recordBatchStats(const LDC161x::SampleBatch& batch) {
     if ((batch.validChannels.bits & bit) != 0U) ++stats.valid;
     if ((batch.freshChannels.bits & bit) != 0U) ++stats.fresh;
     if ((batch.errorChannels.bits & bit) != 0U) ++stats.errors;
-    if ((batch.overrunChannels.bits & bit) != 0U) ++stats.overruns;
+    if ((batch.newerConversionPending.bits & bit) != 0U) ++stats.newerPending;
     if (!_device.isBound()) continue;
     double frequency = 0.0;
     const LDC161x::Status status = LDC161x::LDC161x::calculateSensorFrequencyHz(
@@ -2283,13 +2284,13 @@ void Cli::printSessionSummary() const {
       const ChannelStats& channel = _session.stats.channel[index];
       if (channel.selected == 0U) continue;
       printf("session_channel=%u selected=%lu valid=%lu fresh=%lu error=%lu "
-             "overrun=%lu bounds_fail=%lu",
+             "newer_pending=%lu bounds_fail=%lu",
              static_cast<unsigned>(index),
              static_cast<unsigned long>(channel.selected),
              static_cast<unsigned long>(channel.valid),
              static_cast<unsigned long>(channel.fresh),
              static_cast<unsigned long>(channel.errors),
-             static_cast<unsigned long>(channel.overruns),
+             static_cast<unsigned long>(channel.newerPending),
              static_cast<unsigned long>(channel.boundsFailures));
       if (channel.hasFrequency) {
         printf(" min_hz=%.6f max_hz=%.6f", channel.minimumHz, channel.maximumHz);
@@ -3182,7 +3183,7 @@ void Cli::handleSessionOperationResult(
     bool valid = false;
     bool fresh = false;
     bool error = false;
-    bool overrun = false;
+    bool newerPending = false;
     bool withinBounds = false;
     double frequency = 0.0;
     if (success) {
@@ -3192,7 +3193,7 @@ void Cli::handleSessionOperationResult(
       valid = (batch.validChannels.bits & bit) != 0U;
       fresh = (batch.freshChannels.bits & bit) != 0U;
       error = (batch.errorChannels.bits & bit) != 0U;
-      overrun = (batch.overrunChannels.bits & bit) != 0U;
+      newerPending = (batch.newerConversionPending.bits & bit) != 0U;
       const LDC161x::DeviceStatus& observed = batch.statusBefore;
       ++_session.readyChecks;
       ++_session.sampleReadyChecks;
@@ -3228,9 +3229,10 @@ void Cli::handleSessionOperationResult(
         withinBounds = frequency >= channelConfig.expectedSensorMinHz &&
                        frequency <= channelConfig.expectedSensorMaxHz;
       }
-      // Overrun means a newer conversion completed after the coherent
-      // DATAx_MSB/LSB read. It is reported, but the sample read is current
-      // and is not rejected. It does not detect an overwritten conversion.
+      // newer_pending means a newer conversion completed after the coherent
+      // DATAx_MSB/LSB read. It is reported, but the sample read is current,
+      // nothing was lost and the sample is not rejected. It does not detect
+      // an unread conversion overwritten before the read.
       if (accepted &&
           (!selected || !valid || !fresh || error || !withinBounds)) {
         accepted = false;
@@ -3243,7 +3245,7 @@ void Cli::handleSessionOperationResult(
                                  (valid ? 0x02U : 0U) |
                                  (fresh ? 0x04U : 0U) |
                                  (error ? 0x08U : 0U) |
-                                 (overrun ? 0x10U : 0U) |
+                                 (newerPending ? 0x10U : 0U) |
                                  (withinBounds ? 0x20U : 0U)));
       }
     } else if (acceptance.ok()) {
@@ -3252,10 +3254,10 @@ void Cli::handleSessionOperationResult(
           "Sample-rate acquisition ended without a complete batch");
     }
     printf("samplerate_sample=%lu selected=%u valid=%u fresh=%u error=%u "
-           "overrun=%u within_bounds=%u frequency_hz=%.6f code=%u\n",
+           "newer_pending=%u within_bounds=%u frequency_hz=%.6f code=%u\n",
            static_cast<unsigned long>(_session.index), selected ? 1U : 0U,
            valid ? 1U : 0U, fresh ? 1U : 0U, error ? 1U : 0U,
-           overrun ? 1U : 0U, withinBounds ? 1U : 0U, frequency,
+           newerPending ? 1U : 0U, withinBounds ? 1U : 0U, frequency,
            static_cast<unsigned>(acceptance.code));
     ++_session.stats.completed;
     if (accepted) {
@@ -3760,7 +3762,7 @@ PromptAction Cli::handleCommand(CommandId id, const ParsedLine& line) {
       one.validChannels.bits &= bit;
       one.freshChannels.bits &= bit;
       one.errorChannels.bits &= bit;
-      one.overrunChannels.bits &= bit;
+      one.newerConversionPending.bits &= bit;
       printBatch(one);
     }
     return promptActionForCurrentState();

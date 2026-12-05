@@ -134,9 +134,10 @@ full initialization, is the simple isolated design pattern to qualify.
   `UNREADCONVx`, and can clear the channel's latched error/INTB evidence.
   Reading STATUS captures then clears the latched error bits, `ERR_CHAN`, and
   INTB evidence; it does not clear `UNREADCONVx`. Production acquisition
-  therefore preserves a STATUS snapshot before any DATA read and reports a
-  later STATUS comparison as the overrun flag: a newer conversion completed
-  after the coherent DATA read. That flag does not detect a conversion that
+  therefore preserves a STATUS snapshot before any DATA read and reports
+  `UNREADCONVx` in the later STATUS snapshot as `newerConversionPending` and
+  `NEWER_CONVERSION_PENDING`: a newer conversion completed after the coherent
+  DATA read, and nothing was lost. That flag does not detect a conversion that
   was overwritten before it was read.
 - Entering sleep clears DATA, latched error status, and INTB evidence. Treat it
   as a destructive acquisition boundary and do not expect a pre-sleep sample

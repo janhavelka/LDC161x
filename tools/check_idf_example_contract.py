@@ -193,7 +193,7 @@ def check_native_cli(source: str) -> None:
         "applied=", "active=", "session=", "operation=", "kind=", "phase=",
         "transfers=", "requested=", "completed=", "deadline_ms=", "outcome=",
         "effects=", "reg=", "channel=", "code=", "detail=", "msg=",
-        "valid=", "fresh=", "error=", "overrun=", "completed_ms=",
+        "valid=", "fresh=", "error=", "newer_pending=", "completed_ms=",
         "effects_names=", "platform=", "framework=", "framework_version=",
         "idf_version=", "target=", "i2c_backend=", "frequency_hz=",
     ):

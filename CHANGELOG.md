@@ -20,6 +20,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   job when the chip is already active. The example `wake` command is now a
   scheduled job in both CLIs and prints `wake already_active=1` when no job
   was needed; the HIL runner checks it as a job.
+- Renamed the acquisition evidence that named a pending newer conversion as
+  data loss: `SampleQualityFlag::DATA_LOST` is now
+  `SampleQualityFlag::NEWER_CONVERSION_PENDING` (same bit, `1U << 7`), and
+  `SampleBatch::overrunChannels` is now `SampleBatch::newerConversionPending`.
+  Both are set when STATUS-after shows `UNREADCONVx` for a channel the job
+  just read: a newer conversion completed after the coherent DATAx_MSB/LSB
+  read, and nothing was lost. An unread conversion overwritten before the read
+  cannot be detected from this bit. There are no deprecated aliases. Both
+  example CLIs print `newer_pending=` instead of `overrun=` in `batch`,
+  `samplerate_sample` and `session_channel` lines, and
+  `NEWER_CONVERSION_PENDING` instead of `DATA_LOST` in `quality_names`; the
+  CLI contract and the HIL runner require the new names.
 
 ### Added
 
@@ -97,19 +109,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `v3.2.0`, and restated the release/HIL prose so it describes `3.2.0` as
   published rather than pending publication.
 - The diagnostic `samplerate` session in both CLIs no longer rejects a sample
-  only because its overrun bit is set. Overrun means a newer conversion
-  completed after the coherent DATA MSB/LSB read; it is still printed and
-  still sets detail bit `0x10` when another condition rejects the sample. The
-  HIL runner accepts `overrun=1` in per-sample samplerate records, no longer
-  fails sensor fixtures on nonzero `overrun=` session counts, and accepts
-  sample quality `0x0081` (FRESH plus the pending-conversion bit).
+  only because a newer conversion is pending on its channel. That bit means a
+  newer conversion completed after the coherent DATA MSB/LSB read; it is still
+  printed (now as `newer_pending=`) and still sets detail bit `0x10` when
+  another condition rejects the sample. The HIL runner accepts
+  `newer_pending=1` in per-sample samplerate records, no longer fails sensor
+  fixtures on nonzero `newer_pending=` session counts, and accepts sample
+  quality `0x0081` (FRESH plus `NEWER_CONVERSION_PENDING`).
 - Corrected public and integration documentation against the datasheet: a
   STATUS read clears the latched error bits and `ERR_CHAN` and de-asserts INTB
   but does not clear `UNREADCONVx`, which a `DATAx_MSB` read clears. Sleep
   clears DATA, but the datasheet does not state that it clears `UNREADCONVx`,
   so the first acquisition after wake can report stale unread evidence; allow
-  one full conversion frame after wake before trusting freshness. The overrun
-  (`DATA_LOST`) flag does not detect an overwritten unread conversion.
+  one full conversion frame after wake before trusting freshness. The
+  `NEWER_CONVERSION_PENDING` flag does not detect an overwritten unread
+  conversion.
 - The ESP32 example transport now works at 400 kHz on ESP32-S3. ESP-IDF's
   new-master driver gives a 300 ns SDA hold and a 1.25 us SCL low time there,
   and a bench LDC1612 failed every transaction with a hold below about 350 ns.

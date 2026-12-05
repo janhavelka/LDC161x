@@ -193,8 +193,9 @@ a conversion on it has completed since wake.
 
 `startAcquire()` therefore owns the complete protocol: STATUS before DATA,
 MSB then LSB for each channel, and STATUS after DATA. Its fixed `SampleBatch`
-preserves both snapshots and selected/valid/fresh/error/overrun masks. Do not
-split STATUS reads into an application adapter and DATA reads into the library.
+preserves both snapshots and the selected, valid, fresh, error and
+newer-conversion-pending masks. Do not split STATUS reads into an application
+adapter and DATA reads into the library.
 In particular, `readDataReady()` is a destructive diagnostic snapshot, not a
 preflight for acquiring the same conversion: that extra STATUS read clears the
 latched error bits and `ERR_CHAN` that the acquisition would otherwise report.

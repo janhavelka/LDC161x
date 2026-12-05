@@ -92,7 +92,7 @@ def samplerate_output(count: int = 2, channel: int = 0) -> str:
     samples = "".join(
         f"samplerate_ready sample={index} check=1 ready=1 status_snapshot=1 "
         f"status_raw=0x{status_raw:04X} code=0 deadline_ms=10000\n"
-        f"samplerate_sample={index} selected=1 valid=1 fresh=1 error=0 overrun=0 "
+        f"samplerate_sample={index} selected=1 valid=1 fresh=1 error=0 newer_pending=0 "
         "within_bounds=1 frequency_hz=1000000.000000 code=0\n"
         for index in range(count)
     )
@@ -173,7 +173,7 @@ def base_golden_outputs() -> dict[str, str]:
     )
     batch = (
         "batch type=SEQUENTIAL_READOUT selected=0x01 valid=0x01 fresh=0x01 "
-        "error=0x00 overrun=0x00 revision=1 completed_ms=100 simultaneous=0\n"
+        "error=0x00 newer_pending=0x00 revision=1 completed_ms=100 simultaneous=0\n"
         "status_before=0x0048 observed=1 raw=0x0048 drdy=1 unread=0x01 "
         "err_ch=255 ur=0 or=0 wd=0 ah=0 al=0 zc=0\n"
         "status_after=0x0000 observed=1 raw=0x0000 drdy=0 unread=0x00 "
@@ -843,7 +843,7 @@ class ClassifierTests(unittest.TestCase):
             "read 0x02": async_output(
                 "read", 99,
                 "batch type=SEQUENTIAL_READOUT selected=0x01 valid=0x01 "
-                "fresh=0x01 error=0x00 overrun=0x00 revision=1 "
+                "fresh=0x01 error=0x00 newer_pending=0x00 revision=1 "
                 "completed_ms=1 simultaneous=0\n"
                 "status_before=0x0040 observed=1 raw=0x0040\n"
                 "status_after=0x0000 observed=1 raw=0x0000\n",
@@ -907,7 +907,7 @@ class ClassifierTests(unittest.TestCase):
             "stress", 17,
             "Stress result: requested=25 ok=25 fail=0 elapsed_ms=100 hz=250.0\n"
             "session_channel=0 selected=25 valid=0 fresh=25 error=25 "
-            "overrun=3 bounds_fail=25\n",
+            "newer_pending=3 bounds_fail=25\n",
         )
         self.assertEqual(
             "PASS",
@@ -990,7 +990,7 @@ class ClassifierTests(unittest.TestCase):
     def test_sensor_and_commit_output_contracts_are_exact(self) -> None:
         batch = (
             "batch type=SEQUENTIAL_READOUT selected=0x01 valid=0x01 fresh=0x01 "
-            "error=0x00 overrun=0x00 revision=1 completed_ms=10 simultaneous=0\n"
+            "error=0x00 newer_pending=0x00 revision=1 completed_ms=10 simultaneous=0\n"
             "status_before=0x0048 observed=1 raw=0x0048 drdy=1 unread=0x01 err_ch=255 ur=0 or=0 wd=0 ah=0 al=0 zc=0\n"
             "status_after=0x0000 observed=1 raw=0x0000 drdy=0 unread=0x00 err_ch=255 ur=0 or=0 wd=0 ah=0 al=0 zc=0\n"
             "sample channel=0 msb=0x0001 lsb=0x0002 raw=0x0010002 raw28=0x0010002 "
@@ -2278,18 +2278,23 @@ class SensorEvidenceAndMatrixTests(unittest.TestCase):
         # STATUS-after shows UNREADCONV0 again: a newer conversion completed
         # after the DATA0 MSB read. The sample read is current, not lost.
         good = base_golden_outputs()["read 0x01"]
-        pending = good.replace("overrun=0x00", "overrun=0x01").replace(
+        pending = good.replace("newer_pending=0x00", "newer_pending=0x01").replace(
             "status_after=0x0000 observed=1 raw=0x0000 drdy=0 unread=0x00",
             "status_after=0x0008 observed=1 raw=0x0008 drdy=0 unread=0x01").replace(
-            "quality=0x0001 quality_names=FRESH", "quality=0x0081 quality_names=FRESH|DATA_LOST")
+            "quality=0x0001 quality_names=FRESH",
+            "quality=0x0081 quality_names=FRESH|NEWER_CONVERSION_PENDING")
         self.assertEqual("PASS", runner.classify_command("read 1", pending, False)[0])
         self.assertEqual("FAIL", runner.classify_command(
             "read 1", pending.replace("quality=0x0081", "quality=0x0080"), False)[0])
         self.assertEqual("FAIL", runner.classify_command(
-            "read 1", pending.replace("overrun=0x01", "overrun=0x00"), False)[0])
+            "read 1", pending.replace("newer_pending=0x01", "newer_pending=0x00"), False)[0])
+        # Firmware that still prints the retired key and quality name is rejected.
+        retired = pending.replace("newer_pending=", "overrun=").replace(
+            "NEWER_CONVERSION_PENDING", "DATA_LOST")
+        self.assertEqual("FAIL", runner.classify_command("read 1", retired, False)[0])
 
-    def test_session_overrun_count_is_not_a_sensor_fault(self) -> None:
-        summary = ("session_channel=0 selected=10 valid=3 fresh=3 error=0 overrun=1 "
+    def test_session_newer_pending_count_is_not_a_sensor_fault(self) -> None:
+        summary = ("session_channel=0 selected=10 valid=3 fresh=3 error=0 newer_pending=1 "
                    "bounds_fail=0 min_hz=3313715.99 max_hz=3313729.04")
         self.assertFalse(any(p.search(summary) for p in runner.SENSOR_CONDITION_PATTERNS))
         for fault in (summary.replace("error=0", "error=1"),
@@ -2312,13 +2317,15 @@ class SensorEvidenceAndMatrixTests(unittest.TestCase):
                           good.replace(sample, sample + "\n" + sample.replace("valid=1", "valid=0"))):
             self.assertEqual("FAIL", runner.classify_command("samplerate 0 2", candidate, False)[0])
 
-    def test_samplerate_accepts_reported_overrun_on_coherent_sample(self) -> None:
-        # overrun=1 means a newer conversion completed after the DATA read; the
-        # sample itself is coherent and current, so it is not a rejection.
-        overrun = samplerate_output().replace("overrun=0", "overrun=1")
-        self.assertEqual("PASS", runner.classify_command("samplerate 0 2", overrun, False)[0])
-        for candidate in (overrun.replace("error=0", "error=1"), overrun.replace("fresh=1", "fresh=0"),
-                          overrun.replace("within_bounds=1", "within_bounds=0")):
+    def test_samplerate_accepts_reported_newer_pending_on_coherent_sample(self) -> None:
+        # newer_pending=1 means a newer conversion completed after the DATA
+        # read; the sample itself is coherent and current, so it is not a
+        # rejection.
+        pending = samplerate_output().replace("newer_pending=0", "newer_pending=1")
+        self.assertEqual("PASS", runner.classify_command("samplerate 0 2", pending, False)[0])
+        for candidate in (pending.replace("error=0", "error=1"), pending.replace("fresh=1", "fresh=0"),
+                          pending.replace("within_bounds=1", "within_bounds=0"),
+                          pending.replace("newer_pending=", "overrun=")):
             self.assertEqual("FAIL", runner.classify_command("samplerate 0 2", candidate, False)[0])
 
     def test_samplerate_readiness_correlates_each_sample_to_selected_unread(self) -> None:

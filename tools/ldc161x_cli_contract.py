@@ -123,7 +123,7 @@ COMMAND_SPECS = (
     _spec("BUS_RECOVER", "Lifecycle", "busrecover", (), ("busrecover confirm",), "OWNER_BUS", "CONFIRM_MUTATION"),
     _spec("BUS_FREQ", "Lifecycle", "busfreq", ("i2cfreq",), ("busfreq / i2cfreq [hz confirm]",), "OWNER_BUS", "CONFIRM_MUTATION", output_keys=("previous_hz", "requested_hz", "active_hz", "reinitialized", "outcome", "code")),
 
-    _spec("READ", "Measurements", "read", ("acquire",), ("read / acquire [mask]",), "CORE_JOB", fixture="NO_SENSOR_OK", output_keys=("command", "session", "mask", "outcome", "code", "selected", "valid", "fresh", "error", "overrun", "revision", "completed_ms", "status_before", "status_after")),
+    _spec("READ", "Measurements", "read", ("acquire",), ("read / acquire [mask]",), "CORE_JOB", fixture="NO_SENSOR_OK", output_keys=("command", "session", "mask", "outcome", "code", "selected", "valid", "fresh", "error", "newer_pending", "revision", "completed_ms", "status_before", "status_after")),
     _spec("LAST", "Measurements", "last", (), ("last [channel]",), "CACHE_ONLY", fixture="SENSOR_REQUIRED", output_keys=("channel", "raw", "quality", "msb", "lsb")),
     _spec("WATCH", "Measurements", "watch", (), ("watch <mask> <count> [ms]",), "CLI_JOB", fixture="SENSOR_REQUIRED", output_keys=("command", "session", "requested", "completed", "failed", "elapsed_ms", "outcome", "code")),
     _spec("SAMPLE_RATE", "Measurements", "samplerate", (), ("samplerate <channel> <count>",), "CLI_JOB", fixture="SENSOR_REQUIRED", output_keys=("command", "session", "requested", "ok", "fail", "elapsed_ms", "hz", "outcome", "code")),

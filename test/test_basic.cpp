@@ -2196,7 +2196,7 @@ void test_ldc1614_acquire_failure_cancel_deadline_and_fresh_stale_paths() {
                                     SampleQualityFlag::STALE));
 }
 
-void test_acquire_reports_overrun_without_invalidating_coherent_sample() {
+void test_acquire_reports_newer_conversion_pending_without_invalidating_sample() {
   FakeLdc161xDevice fake;
   LDC161x::LDC161x driver;
   Config config = makeConfig(fake);
@@ -2208,9 +2208,9 @@ void test_acquire_reports_overrun_without_invalidating_coherent_sample() {
   fake.scheduleConversionAfter(2, 0, 0x07654321U);
   OperationResult result = acquire(driver, channelBit(Channel::CH0), 501);
   TEST_ASSERT_EQUAL_HEX32(0x01234567U, result.sampleBatch.channel[0].rawCount28);
-  TEST_ASSERT_TRUE(result.sampleBatch.overrunChannels.contains(Channel::CH0));
+  TEST_ASSERT_TRUE(result.sampleBatch.newerConversionPending.contains(Channel::CH0));
   TEST_ASSERT_TRUE(hasSampleQuality(result.sampleBatch.channel[0].quality,
-                                    SampleQualityFlag::DATA_LOST));
+                                    SampleQualityFlag::NEWER_CONVERSION_PENDING));
   TEST_ASSERT_TRUE(result.sampleBatch.validChannels.contains(Channel::CH0));
   TEST_ASSERT_FALSE(result.sampleBatch.errorChannels.contains(Channel::CH0));
 }
@@ -3339,7 +3339,7 @@ int main() {
   RUN_TEST(test_acquire_failure_at_every_phase_preserves_prior_complete_publication);
   RUN_TEST(test_acquire_cancel_every_phase_is_silent_atomic_and_restartable);
   RUN_TEST(test_ldc1614_acquire_failure_cancel_deadline_and_fresh_stale_paths);
-  RUN_TEST(test_acquire_reports_overrun_without_invalidating_coherent_sample);
+  RUN_TEST(test_acquire_reports_newer_conversion_pending_without_invalidating_sample);
   RUN_TEST(test_sample_quality_endpoints_watchdog_amplitude_and_status_zero_count);
   RUN_TEST(test_sleep_keeps_unread_flag_and_wake_drains_stale_zero);
   RUN_TEST(test_wake_drains_stale_unread_before_waking_for_both_variants);
