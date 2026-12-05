@@ -296,6 +296,9 @@ void setup() {
   } else {
     ldcCli.logInfo("Profile bound with zero I2C; scheduling cooperative initialization");
     ldcCli.println("\nType 'help' for commands");
+    // The job deadline starts here. board::initSerial() sizes the USB console
+    // buffer so that boot output, including the scheduled line, does not wait
+    // for a host to read it.
     emitPrompt(ldcCli.processCommand("init"));
   }
 }

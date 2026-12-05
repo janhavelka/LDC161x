@@ -69,6 +69,15 @@ multi-step CLI sessions advance one direct transfer or one core poll per pass.
 No CLI path retries a physical transfer, allocates heap state, waits for a
 device operation, or hides an ambiguous hardware effect.
 
+Console writes do not wait for a host, so the boot `init` succeeds whether or
+not a host has the port open. The default configuration prints to UART0, whose
+writes are paced only by the 115200 baud rate. On ESP32-S3, ESP-IDF also copies
+output to the USB Serial/JTAG port; when the port's FIFO has accepted no byte
+for 50 ms, ESP-IDF discards output until a host reads again. The same applies
+when USB Serial/JTAG is selected as the primary console. The Arduino example
+needs a larger HWCDC transmit buffer for the same guarantee; see
+[its README](../../01_basic_bringup_cli/README.md).
+
 One `PromptAction` owns the terminal prompt. Immediate commands print one
 prompt on return; asynchronous work defers it until the exact operation ID,
 job kind, and command/session owner terminate. Unmatched terminal results are

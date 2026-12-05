@@ -151,6 +151,23 @@ command per pass. A prompt is printed only after immediate work or a scheduled
 operation reaches a terminal result, so pasted commands cannot force multiple
 I2C callbacks into one pass.
 
+`setup()` schedules `init` at boot, and the boot `init` must not depend on a
+host reading the console. On ESP32-S3 the console is the USB Serial/JTAG port
+(HWCDC). While USB is enumerated but no application has the port open,
+arduino-esp32 3.3.x still reports the port as connected. When its transmit
+buffer is full, each write waits up to 20 x 100 ms and is then dropped. With
+the core's 256-byte default buffer, the boot banner filled it, and the
+`CLI scheduled` line of the boot `init` then used the job's whole 2000 ms
+deadline: the boot `init` ended `TIMED_OUT` after one transfer.
+`board::initSerial()` therefore sets a 4096-byte buffer before
+`Serial.begin()`. The boot output up to the `init` result is about 1 KB, so no
+boot write waits for a host, and a host that opens the port later receives the
+complete boot transcript, including the `init` result. The write timeout keeps
+the core default; a zero timeout would drop lines whenever the buffer fills
+while a host reads. After boot the CLI prints only in response to commands.
+The ESP32-S2 profile's TinyUSB console discards writes while DTR is low instead
+of waiting, so it does not stall without a host.
+
 `discover` (alias `scan`) cooperatively tests only the two legal LDC1612/LDC1614
 strap addresses, `0x2A` and `0x2B`. Each candidate must return both expected
 identity registers through normal combined reads; an unrelated ACK is never

@@ -66,6 +66,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read and sleep entry leave `UNREADCONVx` set; only a `DATAx_MSB` read clears
   it. Tests that relied on STATUS clearing the flags now assert the hardware
   behavior.
+- The Arduino example's boot `init` no longer times out on ESP32-S3 when no
+  host reads the USB Serial/JTAG console. With the 256-byte default transmit
+  buffer full, arduino-esp32 3.3.x made each write wait up to 2 s, and the
+  boot `init` ended `TIMED_OUT` after one transfer. `board::initSerial()` now
+  sets a 4096-byte buffer before `Serial.begin()`, so boot output never waits
+  for a host and a host that opens the port later receives the full boot
+  transcript. The write timeout is unchanged. The ESP32-S2 and ESP-IDF
+  consoles do not wait for a host and are unchanged. Example-only.
 - Reject incomplete or contradictory HIL batch, chip identity, and firmware
   provenance evidence, and bound host receive/transcript memory with visible
   failure when exhausted.
