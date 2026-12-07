@@ -4,7 +4,8 @@ idf_component_register(
     "../../../esp32/I2cMasterTransport.cpp"
     "Ldc161xIdfCli.cpp"
   INCLUDE_DIRS "." "../../../esp32"
-  REQUIRES LDC161x esp_driver_i2c esp_driver_gpio esp_timer freertos
+  REQUIRES LDC161x esp_driver_i2c esp_driver_gpio esp_driver_usb_serial_jtag
+           esp_timer freertos
 )
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)

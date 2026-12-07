@@ -1,0 +1,25 @@
+menu "LDC161x example"
+
+    choice LDC161X_EXAMPLE_PROFILE
+        prompt "Sensor profile"
+        default LDC161X_EXAMPLE_PROFILE_GENERIC
+        help
+            Desired configuration that the example binds at boot.
+
+        config LDC161X_EXAMPLE_PROFILE_GENERIC
+            bool "Generic placeholder (LDC1614, CH0, internal clock)"
+            help
+                Placeholder values for bring-up. Replace them for real
+                hardware.
+
+        config LDC161X_EXAMPLE_PROFILE_LIKAL_HEAD
+            bool "Likal_coils head (LDC1612, CH0+CH1, 24 MHz CLKIN)"
+            help
+                LDC1612 at 0x2A with the main coil on CH0, the reference
+                coil on CH1 and the head's 24 MHz oscillator on CLKIN,
+                scanned in sequence. Same values as the Arduino
+                esp32s3_likal_head PlatformIO environment. Drive code and
+                sensor bounds are free-air bench values.
+    endchoice
+
+endmenu

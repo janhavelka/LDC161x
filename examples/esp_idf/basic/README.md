@@ -29,6 +29,37 @@ successful result from each. Initialization and apply leave the chip asleep;
 [HIL guide](../../../docs/HIL_VALIDATION.md) covers the no-sensor procedure and
 requires the exact firmware-reported IDF version for the `idf` runner profile.
 
+## Optional settings for a native-USB ESP32-S3 fixture
+
+The default build prints to UART0 and binds a generic LDC1614 placeholder
+profile. Two opt-in defaults files adapt it without editing source:
+
+- `sdkconfig.defaults.usb_serial_jtag` makes the ESP32-S3 built-in USB
+  Serial/JTAG port the console. Use it when the board has no USB-UART bridge on
+  UART0: with the default console that port only mirrors output and cannot
+  receive commands. The example then installs the USB Serial/JTAG driver,
+  because `select()` on that console needs it.
+- `sdkconfig.defaults.likal_head` selects the Likal_coils head profile
+  (menuconfig: *LDC161x example > Sensor profile*): LDC1612 at `0x2A`, main
+  coil on CH0, reference coil on CH1, 24 MHz oscillator on CLKIN, scanned in
+  sequence. It uses the same values as the Arduino `esp32s3_likal_head`
+  environment; the drive code and sensor bounds are free-air bench values.
+
+Build both into a separate build folder with its own `sdkconfig`, for example:
+
+```sh
+idf.py -B build-likal -D IDF_TARGET=esp32s3 -D SDKCONFIG=build-likal/sdkconfig \
+  -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults.usb_serial_jtag;sdkconfig.defaults.likal_head" build
+```
+
+Then run the HIL runner with `--profile idf --channel-count 2
+--expected-target esp32s3 --expected-idf-version <version reported by
+version>` and the flashed commit, as described in the
+[HIL guide](../../../docs/HIL_VALIDATION.md). Build from a clean Git checkout
+whose directory is named `LDC161x` so the firmware reports
+`firmware_status=clean`; see the
+[local build notes](../../../docs/IDF_PORT.md#building-the-native-example).
+
 ## Command surface
 
 The table-driven command surface covers the full public driver API:
@@ -73,10 +104,11 @@ Console writes do not wait for a host, so the boot `init` succeeds whether or
 not a host has the port open. The default configuration prints to UART0, whose
 writes are paced only by the 115200 baud rate. On ESP32-S3, ESP-IDF also copies
 output to the USB Serial/JTAG port; when the port's FIFO has accepted no byte
-for 50 ms, ESP-IDF discards output until a host reads again. The same applies
-when USB Serial/JTAG is selected as the primary console. The Arduino example
-needs a larger HWCDC transmit buffer for the same guarantee; see
-[its README](../../01_basic_bringup_cli/README.md).
+for 50 ms, ESP-IDF discards output until a host reads again. With
+`sdkconfig.defaults.usb_serial_jtag`, the installed USB Serial/JTAG driver
+likewise waits at most about 50 ms for a host to take each byte before it
+drops output. The Arduino example needs a larger HWCDC transmit buffer for the
+same guarantee; see [its README](../../01_basic_bringup_cli/README.md).
 
 One `PromptAction` owns the terminal prompt. Immediate commands print one
 prompt on return; asynchronous work defers it until the exact operation ID,
@@ -125,7 +157,7 @@ without a transcript from the exact fixture. Firmware prints its embedded Git
 revision and dirty/clean status; HIL acceptance must match those target-reported
 facts, not only the host checkout.
 
-The generated `build/` directory is ignored. Generated `sdkconfig` and
-`dependencies.lock` remain visible because they affect the flashed binary. For
-release HIL, commit reviewed configuration and lock inputs before the final
-clean rebuild so `firmware_status=clean` is meaningful.
+Build folders (`build*/`), generated `sdkconfig` files, `managed_components/`
+and `dependencies.lock` are ignored repository-wide, so a build does not make
+the checkout dirty. Reviewed settings belong in tracked `sdkconfig.defaults*`
+files such as the two opt-in files above.

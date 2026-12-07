@@ -1,0 +1,5 @@
+# Opt-in bench profile: ESP32-S3 with a Likal_coils sensor head (LDC1612 at
+# 0x2A, CH0 main coil, CH1 reference coil, 24 MHz CLKIN). Use together with
+# sdkconfig.defaults.usb_serial_jtag on boards whose only USB port is the
+# ESP32-S3 USB Serial/JTAG. See README.md.
+CONFIG_LDC161X_EXAMPLE_PROFILE_LIKAL_HEAD=y

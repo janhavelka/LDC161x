@@ -1,0 +1,4 @@
+# Opt-in console for ESP32-S3 boards whose only USB port is the built-in USB
+# Serial/JTAG. The default console is UART0; with it, USB Serial/JTAG only
+# mirrors output and cannot receive commands. See README.md.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

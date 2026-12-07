@@ -19,6 +19,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
 
 namespace {
 
@@ -28,6 +32,14 @@ constexpr gpio_num_t INTB_PIN = GPIO_NUM_NC;
 constexpr uint32_t I2C_FREQ_HZ = 400000;
 constexpr uint32_t I2C_TIMEOUT_MS = 50;
 constexpr uint8_t LDC_I2C_ADDRESS = 0x2A;
+
+// Selected with menuconfig or sdkconfig.defaults.likal_head (see README.md).
+#if CONFIG_LDC161X_EXAMPLE_PROFILE_LIKAL_HEAD
+constexpr bool LIKAL_HEAD_PROFILE = true;
+#else
+constexpr bool LIKAL_HEAD_PROFILE = false;
+#endif
+constexpr uint8_t LDC_CHANNEL_COUNT = LIKAL_HEAD_PROFILE ? 2U : 4U;
 
 LDC161x::LDC161x device;
 esp32_i2c::Context i2cContext{};
@@ -152,6 +164,30 @@ LDC161x::Status idfI2cRecover(void* user) {
   return esp32_i2c::recover(*context);
 }
 
+// Likal_coils head: LDC1612 at 0x2A, main coil on CH0, reference coil on CH1,
+// 24 MHz oscillator on CLKIN, both channels scanned in sequence. Same values as
+// the Arduino esp32s3_likal_head environment; drive code and sensor bounds are
+// free-air bench values, not values for a mounted head.
+void applyLikalHeadProfile(LDC161x::Config& config) {
+  config.channels = LDC161x::channelBit(LDC161x::Channel::CH0) |
+                    LDC161x::channelBit(LDC161x::Channel::CH1);
+  config.referenceClock =
+      LDC161x::ReferenceClock{LDC161x::RefClkSrc::EXTERNAL_CLOCK, 24000000U, 50U};
+  config.mode = LDC161x::OperatingMode::MULTI_CHANNEL_SEQUENTIAL;
+  config.rrSequence = LDC161x::RRSequence::CH0_CH1;
+  config.activeChannel = LDC161x::Channel::NONE;
+  for (uint8_t channel = 0; channel < 2U; ++channel) {
+    config.channel[channel].rcount = 6000;
+    config.channel[channel].settleCount = 150;
+    config.channel[channel].finDivider = 1;
+    config.channel[channel].frefDivider = 1;
+    config.channel[channel].offset = 0x0000;
+    config.channel[channel].driveCurrentCode = 20;
+    config.channel[channel].expectedSensorMinHz = 1500000;
+    config.channel[channel].expectedSensorMaxHz = 5500000;
+  }
+}
+
 LDC161x::Config makeDefaultConfig(void* user) {
   auto* context = static_cast<esp32_i2c::Context*>(user);
   LDC161x::Config config{};
@@ -162,7 +198,8 @@ LDC161x::Config makeDefaultConfig(void* user) {
   config.i2cAddress = LDC_I2C_ADDRESS == 0x2B
                           ? LDC161x::I2cAddress::ADDR_VDD
                           : LDC161x::I2cAddress::ADDR_GND;
-  config.variant = LDC161x::DeviceVariant::LDC1614;
+  config.variant = LDC_CHANNEL_COUNT == 2U ? LDC161x::DeviceVariant::LDC1612
+                                           : LDC161x::DeviceVariant::LDC1614;
   config.channels = LDC161x::channelBit(LDC161x::Channel::CH0);
   config.referenceClock =
       LDC161x::ReferenceClock{LDC161x::RefClkSrc::INTERNAL, 43000000U, 200000U};
@@ -176,7 +213,7 @@ LDC161x::Config makeDefaultConfig(void* user) {
   config.intbDisabled = INTB_PIN == GPIO_NUM_NC;
 
   // Initialization replays every physical channel, not only selected CH0.
-  for (uint8_t channel = 0; channel < 4; ++channel) {
+  for (uint8_t channel = 0; channel < LDC_CHANNEL_COUNT; ++channel) {
     config.channel[channel].rcount = 0x04D6;
     config.channel[channel].settleCount = 0x000A;
     config.channel[channel].finDivider = 2;
@@ -187,6 +224,9 @@ LDC161x::Config makeDefaultConfig(void* user) {
   config.channel[0].expectedSensorMinHz = 100000;
   config.channel[0].expectedSensorMaxHz = 5000000;
   config.errorReporting = LDC161x::ErrorReporting::all();
+  if (LIKAL_HEAD_PROFILE) {
+    applyLikalHeadProfile(config);
+  }
   if (INTB_PIN != GPIO_NUM_NC) {
     config.intbAsserted = esp32_i2c::intbAsserted;
     config.intbUser = context;
@@ -287,11 +327,28 @@ void runCliForever() {
   }
 }
 
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+// select() on a usb_serial_jtag console needs the driver; without it the
+// console prints but never reports input as ready. With the driver, a write
+// that the host does not read is dropped after about 50 ms instead of waiting.
+bool installUsbSerialJtagConsole() {
+  usb_serial_jtag_driver_config_t config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+  if (usb_serial_jtag_driver_install(&config) != ESP_OK) return false;
+  usb_serial_jtag_vfs_use_driver();
+  return true;
+}
+#endif
+
 }  // namespace
 
 extern "C" void app_main(void) {
   setvbuf(stdin, nullptr, _IONBF, 0);
   setvbuf(stdout, nullptr, _IONBF, 0);
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+  if (!installUsbSerialJtagConsole()) {
+    cli.logError("usb_serial_jtag console driver install failed; input disabled");
+  }
+#endif
 
   cli.logInfo("=== LDC161x Native ESP-IDF Diagnostic Bring-up Example ===");
   cli.logInfo("Diagnostic firmware only; production apps own bus policy and validation.");
