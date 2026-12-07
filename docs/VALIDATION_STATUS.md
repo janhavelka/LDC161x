@@ -16,18 +16,21 @@ the pre-audit commit `9a86034`. For the next publication, confirm the staged ver
 passes the required software checks and CI; `docs/RELEASING.md` holds the
 procedure. Never move or reinterpret an existing tag.
 
-No retained run qualifies the exact release commit on a sensor-equipped target.
-The strongest retained hardware evidence used clean firmware commit `e4d0436`
-on an ESP32-S2/LDC1614 no-sensor fixture. Later repository changes include
-behavior-changing fixes to clock validation and timing, identity trust,
-configuration replay, acquisition validity, wake, and diagnostic outcomes. The
-retained run therefore does not validate current driver behavior. Later bench
-runs on an ESP32-S3 with an LDC1612 sensor head, including the HIL gate and a
-12-hour sensor soak on clean `776a20c`, are recorded in the repository-only
-[promptset status table](https://github.com/janhavelka/LDC161x/blob/main/docs/prompts/README.md),
-but their artifacts are not retained in this repository and that firmware is
-not the release commit. Repeat HIL on the exact release firmware before making
-a current hardware claim.
+No reported run qualifies the exact release commit on a sensor-equipped target.
+The strongest ESP32-S2/LDC1614 no-sensor (F1) result used clean firmware commit
+`e4d0436` (library 3.1.0). Later repository changes include behavior-changing
+fixes to clock validation and timing, identity trust, configuration replay,
+acquisition validity, wake, and diagnostic outcomes, so the F1 runs do not
+validate current driver behavior. Bench runs on ESP32-S3 boards with an LDC1612
+sensor head (F2) passed the sensor HIL gate on clean `96399d8`, `c52444c`, and
+`776a20c` and a 12-hour sensor soak on clean `776a20c`. Their short reports are
+in the repository-only
+[`docs/reports/20261204/`](https://github.com/janhavelka/LDC161x/tree/main/docs/reports/20261204)
+and [`docs/reports/20261205/`](https://github.com/janhavelka/LDC161x/tree/main/docs/reports/20261205)
+directories, indexed in
+[HIL evidence reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
+That firmware is unreleased 4.0.0, not the release commit. Repeat HIL on the
+exact release firmware before making a current hardware claim.
 
 ## Required software checks
 
@@ -71,28 +74,34 @@ as errors. On Linux or macOS, use `pio` in place of the Windows wrapper. Native 
 builds require the SDK used by CI; the source-contract checker alone does not
 prove that the native example compiles.
 
-## Retained hardware evidence
+## Reported hardware evidence
 
-The canonical JSON/transcript pairs are indexed in the repository-only
-[Retained HIL evidence](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
+Each run below has a short report in the repository-only
+[HIL evidence reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md)
+index, which also describes fixtures F1 and F2. The raw runner JSON and serial
+transcripts are kept outside the repository tree; each report gives their
+names and sizes and the transcript's SHA-256 digest.
 
-| Boundary | Retained result | Meaning |
+| Boundary | Result | Meaning |
 | --- | --- | --- |
-| Non-reset matrix | Clean `e4d0436`: 187/187 commands passed after a rail cycle | Supports identity, complete replay/readback, four-channel configuration boundaries, invalid-input fences, protocol stress, and 100/400 kHz re-admission on the named no-sensor fixture. |
-| No-reset soak | Clean `e4d0436`: 3,600.0 seconds, 2,926 cycles, 32,186 commands, zero failures/unknowns/resets, 32 ms worst latency | Supports bounded controller reconstruction, applied-state invalidation, full initialization/replay, identity, STATUS, and sleep/wake behavior. It is not a sensor-cadence or software-reset test. |
-| Software reset | Clean `5e3199e`: reset write succeeded; the following MANUFACTURER_ID combined read failed with raw detail `259` | `RESET_DEV` remains unqualified. The failure retained partial-write and dirty applied-state provenance. |
-| MCU-only upload/reboot | Clean `e4d0436`: a previously readable energized LDC refused the first combined read after the upload/reboot interval; a true rail cycle restored it | Qualify MCU-only reset and defined SD/power behavior on every product. The initiating electrical edge was not captured. |
-| Wire-level discriminator | Temporary direct reader observed ACK for `0x2A` write and pointer `0x7E`, then NACK for the repeated-start read address; all ACKs and `0x5449` returned after a rail cycle | Narrows the persistent condition but does not identify its initiating cause or provide release acceptance. |
+| Non-reset matrix | F1, clean `e4d0436`: 187/187 commands passed after a rail cycle | Supports identity, complete replay/readback, four-channel configuration boundaries, invalid-input fences, protocol stress, and 100/400 kHz re-admission on the named no-sensor fixture. |
+| No-reset soak | F1, clean `e4d0436`: 3,600.0 seconds, 2,926 cycles, 32,186 commands, zero failures/unknowns/resets, 32 ms worst latency | Supports bounded controller reconstruction, applied-state invalidation, full initialization/replay, identity, STATUS, and sleep/wake behavior. It is not a sensor-cadence or software-reset test. |
+| Sensor HIL gate | F2, clean `96399d8` (COM18), `c52444c` and `776a20c` (COM3): 82/82, 82/82, and 84/84 commands passed at 400 kHz | Supports identity, complete replay and 13-register readback, CH0/CH1 single and sequential modes with fresh, valid, in-bounds samples, and bounded protocol, reset, and bus-frequency stress on the named ESP32-S3/LDC1612 boards. It does not cover LDC1614, channels 2-3, `0x2B`, INTB, SD, owner `busrecover`, or measurement accuracy. |
+| Sensor soak | F2, clean `776a20c` (COM3): 43,200 seconds, 10,346 cycles, 51,730 commands, 103,460 accepted CH0 samples, zero failures/unknowns/resets, 0.11 s worst latency | Supports continued identity, register readback, and fresh CH0 acquisition on one board. It is not a CH1, sequential-cadence, production-scheduler, or shared-bus test. |
+| Software reset | F2: `stress_reset` 10/10 (RESET_DEV plus full replay) in each sensor gate on `96399d8`, `c52444c`, and `776a20c`. F1, clean `5e3199e`: reset write succeeded; the following MANUFACTURER_ID combined read failed with raw detail `259` | Positive on the F2 LDC1612 boards. The F1 LDC1614 failure is unresolved and has not been re-run; it retained partial-write and dirty applied-state provenance. |
+| MCU-only upload/reboot | F1, clean `e4d0436`: a previously readable energized LDC refused the first combined read after the upload/reboot interval; a true rail cycle restored it | Qualify MCU-only reset and defined SD/power behavior on every product. The initiating electrical edge was not captured. |
+| Wire-level discriminator | F1: temporary direct reader observed ACK for `0x2A` write and pointer `0x7E`, then NACK for the repeated-start read address; all ACKs and `0x5449` returned after a rail cycle | Narrows the persistent condition but does not identify its initiating cause or provide release acceptance. |
 
-Every retained run above used the Arduino platform pinned in `platformio.ini`
-(pioarduino `55.03.311`, ESP-IDF 5.5.5), which reports every synchronous
-transaction that does not reach its internal `DONE` state as
-`ESP_ERR_INVALID_STATE` (`259`), including an ordinary NACK. Raw detail `259`
-therefore does not prove a stuck shared bus. No retained run exercises the
-natively supported ESP-IDF 6.x generation, whose transaction error codes
-differ; re-qualify the raw detail before relying on it there. Controller
-reconstruction is not device admission; complete identity plus replay remains
-required.
+Every run in the table above used firmware built on the Arduino platform pinned
+in `platformio.ini` (pioarduino `55.03.311`, ESP-IDF 5.5.5); all except the
+temporary wire-level discriminator ran the Arduino example. That platform
+reports every synchronous transaction that does not reach its internal `DONE`
+state as `ESP_ERR_INVALID_STATE` (`259`), including an ordinary NACK. Raw
+detail `259` therefore does not prove a stuck shared bus. None of these runs
+exercises the natively supported ESP-IDF 6.x generation, whose transaction
+error codes differ; re-qualify the raw detail before relying on it there.
+Controller reconstruction is not device admission; complete identity plus
+replay remains required.
 
 ## Hardware evidence still required
 

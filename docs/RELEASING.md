@@ -29,8 +29,9 @@ supported-version table in `SECURITY.md` for a major release, and promote the
 completed `CHANGELOG.md` entries to a dated version section. Keep historical
 version/tag references intact and this procedure parameterised.
 
-Review the validation boundary; the retained no-sensor HIL evidence does not
-qualify sensor-equipped product hardware or later behavior-changing firmware.
+Review the validation boundary; the F1 no-sensor and F2 LDC1612 bench reports
+qualify only their own fixtures and firmware commits, not product hardware or
+later behavior-changing firmware.
 Derive the release variables from the prepared metadata:
 
 ```powershell

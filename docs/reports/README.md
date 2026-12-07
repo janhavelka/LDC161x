@@ -40,6 +40,7 @@ ESP-IDF example run has a report yet.
 | 2026-12-05 | F2, COM3 | `c52444c` clean | [Sensor HIL gate](20261205/sensor-hil-c52444c-com3.md) | `PASS` 82/82 |
 | 2026-12-05 | F2, COM3 | `776a20c` clean | [First 12-hour soak attempt](20261205/sensor-soak-aborted-776a20c-com3.md) | `FAIL`: runner transcript limit after about 4 h, no device failure |
 | 2026-12-05 to 06 | F2, COM3 | `776a20c` clean | [Sensor gate and 12-hour soak](20261205/sensor-soak-12h-776a20c-com3.md) | `PASS` 84/84, 10,346 cycles |
+| 2026-12-07 | F2, COM3 | `c8ceed1` clean, ESP-IDF v6.0.1 | [Post-wake DATA_LSB `0x0000`: cause](20261207/wake-lsb-latch-bench-com3.md) | Bench record |
 
 `776a20c` is the most recent firmware with hardware evidence; changes after it
 up to `695b572` touch documentation only. The F1 runs used library 3.1.0 and

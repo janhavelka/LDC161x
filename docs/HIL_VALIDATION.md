@@ -23,11 +23,14 @@ All runs used the Arduino example on pioarduino 55.03.311 (arduino-esp32
 with sensors, no `0x2B` strap, and no INTB or SD wiring has a report. The
 Validation Matrix below gives the result for each test.
 
-Open observation: on `c52444c` and `776a20c`, the first sample after each
-mode-matrix wake read DATA_LSB `0x0000` (CH0 about 4.7 kHz low, CH1 about
-2.0 kHz low). It stayed inside the configured 1.5-5.5 MHz bounds and was
-accepted as fresh and valid. The `96399d8` run, which predates the pre-wake
-flag drain, does not show it. The cause is not established.
+Resolved observation: on `c52444c` and `776a20c`, the first sample after
+each mode-matrix wake read DATA_LSB `0x0000` (CH0 about 4.7 kHz low, CH1
+about 2.0 kHz low). It stayed inside the configured 1.5-5.5 MHz bounds and
+was accepted as fresh and valid. The `96399d8` run, which predates the
+pre-wake flag drain, does not show it. The
+[wake LSB latch bench report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261207/wake-lsb-latch-bench-com3.md)
+traced it to the drain reading `DATAx_MSB` without `DATAx_LSB`; the wake
+job now reads each pair. Firmware with that fix needs its own HIL run.
 
 ## Runner usage
 
@@ -386,10 +389,11 @@ readiness/quality consistency, check numbering, deadline stability, and the fina
 summary. Raw `read` does not wait for freshness, so a stale raw read fails sensor
 acceptance; use `samplerate` to wait for a fresh selected-channel conversion.
 
-Host capture is bounded to 1 MiB per response and 128 MiB per session. Exceeding
-either limit fails the run and preserves an explicitly incomplete transcript;
-it never silently truncates a passing report. Split long/high-volume campaigns
-into separate retained runs before these limits are reached.
+Host capture is bounded to 1 MiB per response and 2 GiB per session with
+`--raw-transcript-out` (128 MiB without it). Exceeding either limit fails the
+run and preserves an explicitly incomplete transcript; it never silently
+truncates a passing report. Split long/high-volume campaigns into separate
+retained runs before these limits are reached.
 
 ## Manual fixture procedures
 

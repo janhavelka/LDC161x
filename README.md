@@ -215,7 +215,7 @@ One instruction is one physical transport callback.
 | Class | API | Maximum callbacks | Scheduling contract |
 | --- | --- | ---: | --- |
 | Steady state | `readDeviceStatus`, `readDataReady`, `sleep`, `readInitDriveCurrent`, raw register read/write | 0 or 1 per call | Bounded by the injected callback timeout; no retry. INTB observation may be bus-silent. |
-| Wake | `startWake` | 3 for LDC1612; 5 for LDC1614 | One DATAx_MSB read per physical channel while asleep, then the CONFIG write. No job when already active. |
+| Wake | `startWake` | 5 for LDC1612; 9 for LDC1614 | A DATAx_MSB/DATAx_LSB read pair per physical channel while asleep, then the CONFIG write. No job when already active. |
 | Acquisition | `startAcquire` | `2 + 2N`, up to 10 for four channels | STATUS before, MSB/LSB per selected channel, STATUS after; caller budgets each poll. |
 | Configuration apply | `startApplyConfig` | 13 for LDC1612; 23 for LDC1614 | Multi-poll write procedure; failure/cancel may leave partial or indeterminate hardware state. |
 | Initialization | `startInitialize` | 15 for LDC1612; 25 for LDC1614 | Two identity reads plus complete configuration replay. |
@@ -332,9 +332,11 @@ survived; initialization replays the complete desired profile.
 Entering sleep is destructive to conversion evidence: DATA values, latched
 error status, and INTB assertion are no longer available. Sleep does not clear
 `UNREADCONVx`: on an LDC1612 a flag set before sleep was still set while
-asleep. `startWake()` therefore reads `DATAx_MSB` of every physical channel
-while the chip is still asleep, which clears those flags, before it writes the
-waking CONFIG value. After wake, an acquisition reports a channel fresh only
+asleep. `startWake()` therefore reads `DATAx_MSB` and then `DATAx_LSB` of
+every physical channel while the chip is still asleep. The MSB read clears the
+flag; the LSB read completes the pair, because an MSB read alone left the low
+word of a later post-wake sample reading `0x0000` on an LDC1612. Then it
+writes the waking CONFIG value. After wake, an acquisition reports a channel fresh only
 once a conversion on it has completed; until then it reports the selected
 channels stale instead of presenting the sleep-cleared zero as a new sample.
 
@@ -473,12 +475,19 @@ v3 is a deliberate breaking release.
 - [Retained branch review](https://github.com/janhavelka/LDC161x/blob/main/docs/RETAINED_BRANCH_AUDIT.md): historical audit/port
   dispositions, remaining work, and retain/retire procedure.
 
-Clean firmware `e4d0436` passed the retained 187-command no-reset matrix and a
-one-hour ESP32-S2/LDC1614 no-sensor soak (2,926 cycles and 32,186 commands with
-zero failures, unknowns, or resets). This is transport/lifecycle evidence, not
-sensor-equipped or exact-release target acceptance; `RESET_DEV` also remains
-unqualified. See [Validation status](docs/VALIDATION_STATUS.md) for the precise
-boundary.
+Two bench fixtures have hardware reports. On an ESP32-S2 with an LDC1614 and
+no sensor (F1), clean `e4d0436` (library 3.1.0) passed the 187-command
+non-reset matrix and a one-hour non-reset soak (2,926 cycles and 32,186
+commands with zero failures, unknowns, or resets); `RESET_DEV` failed there on
+`5e3199e`, and that failure is unresolved. On two ESP32-S3 boards with an
+LDC1612 sensor head (F2), unreleased 4.0.0 firmware passed the sensor HIL gate
+on clean `96399d8`, `c52444c`, and `776a20c`, including `stress_reset` 10/10
+in each, and a 12-hour CH0 sensor soak on `776a20c` (10,346 cycles with zero
+failures or resets). Each result covers only its own fixture and commit; none
+is exact-release target acceptance. See [HIL validation](docs/HIL_VALIDATION.md)
+and the repository-only
+[report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md)
+for the precise boundary.
 
 Generate the public API and maintained-guide site locally with:
 

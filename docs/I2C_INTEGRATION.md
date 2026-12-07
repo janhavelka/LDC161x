@@ -116,7 +116,7 @@ another application timestamp when actual callback completion time is needed.
 | Class | Bound |
 | --- | --- |
 | One-transfer steady state | STATUS/readiness, sleep, init-drive read, raw read/write: no more than one callback. |
-| Wake | One DATAx_MSB read per physical channel while asleep, then the CONFIG write: 3 callbacks for LDC1612 or 5 for LDC1614. |
+| Wake | A DATAx_MSB/DATAx_LSB read pair per physical channel while asleep, then the CONFIG write: 5 callbacks for LDC1612 or 9 for LDC1614. |
 | Acquisition | STATUS-before + MSB/LSB per selected channel + STATUS-after: `2 + 2N`, maximum 10. |
 | Apply | 13 callbacks for LDC1612 or 23 for LDC1614. |
 | Initialize | Two identity reads plus apply: 15 or 25 callbacks. |
@@ -186,9 +186,10 @@ LDC reads are not observationally neutral:
 Entering sleep also destroys conversion evidence: DATA values, latched error
 status, and INTB assertion are cleared. Treat sleep as an explicit acquisition
 boundary rather than a reversible pause of the last sample. Sleep does not
-clear `UNREADCONVx`, so `startWake()` clears the stale flags with one
-`DATAx_MSB` read per physical channel while the chip is still asleep, then
-wakes it. The first acquisition after wake reports a channel fresh only after
+clear `UNREADCONVx`, so `startWake()` clears the stale flags with a
+`DATAx_MSB`/`DATAx_LSB` read pair per physical channel while the chip is
+still asleep, then wakes it. Reading the MSB without its LSB there left the
+low word of a later post-wake sample reading `0x0000` on an LDC1612. The first acquisition after wake reports a channel fresh only after
 a conversion on it has completed since wake.
 
 `startAcquire()` therefore owns the complete protocol: STATUS before DATA,

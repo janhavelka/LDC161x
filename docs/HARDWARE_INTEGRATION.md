@@ -142,8 +142,8 @@ full initialization, is the simple isolated design pattern to qualify.
 - Entering sleep clears DATA, latched error status, and INTB evidence. Treat it
   as a destructive acquisition boundary and do not expect a pre-sleep sample
   to remain available after wake. Sleep does not clear `UNREADCONVx`;
-  `startWake()` clears it with one `DATAx_MSB` read per physical channel while
-  the chip is asleep, so the first acquisition after wake reports a channel
+  `startWake()` clears it with a `DATAx_MSB`/`DATAx_LSB` read pair per
+  physical channel while the chip is asleep, so the first acquisition after wake reports a channel
   fresh only once a conversion on it has completed since wake.
 - A failed or cancelled write sequence can leave hardware partially changed or
   indeterminate. Inspect the terminal operation result and configuration fault;
@@ -176,5 +176,6 @@ clock, channel mask, LC tanks, and firmware cadence. The required evidence set
 is maintained once in the hardware-evidence checklist of
 [Validation status](VALIDATION_STATUS.md).
 
-The retained ESP32-S2 chip-only/no-sensor evidence does not satisfy these
-sensor-attached target gates.
+The F1 ESP32-S2/LDC1614 no-sensor and F2 ESP32-S3/LDC1612 bench reports
+qualify only their own fixtures and firmware commits. They do not satisfy these
+gates for another board or for release firmware.

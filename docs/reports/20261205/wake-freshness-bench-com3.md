@@ -19,7 +19,7 @@ After `init` and `verify` (13/13 matched):
 | DATA1_MSB read while asleep | `0x0000`; STATUS then `0x0000` |
 | `wake`, STATUS right after | `0x0000` |
 | STATUS on a later read (about 0.2 s, operator note) | `0x404C` |
-| DATA0 MSB/LSB, DATA1 MSB/LSB | `0x0241`/`0x0000`, `0x023F`/`0x0000` |
+| DATA0 MSB/LSB, DATA1 MSB/LSB | `0x0241`/`0x0000`, `0x023F`/`0x0000` (the LSB zeros follow from the MSB-only reads while asleep; see the [wake LSB latch bench report](../20261207/wake-lsb-latch-bench-com3.md)) |
 
 This confirms that sleep clears DATA but not UNREADCONVx and that only a
 DATAx_MSB read clears its flag, which is why an acquisition right after wake

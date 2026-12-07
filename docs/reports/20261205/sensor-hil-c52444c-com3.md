@@ -29,7 +29,7 @@ Observation: the first sample after each of the four mode-matrix wakes had
 DATA_LSB `0x0000` (CH0 3,380,859.375 Hz, about 4.7 kHz below the next
 samples; CH1 3,369,140.625 Hz, about 2.0 kHz below). It was inside the bounds
 and was accepted as fresh and valid. The COM18 run on `96399d8`, which predates `dded2b3`, does not show
-this. The cause is not established.
+this. Cause, found on 2026-12-07 (see the [wake LSB latch bench report](../20261207/wake-lsb-latch-bench-com3.md)): the wake job read only `DATAx_MSB` while the chip was asleep. An MSB read without its `DATAx_LSB` read left the channel's low word pending, and the first post-wake sample read after a later conversion returned DATA_LSB `0x0000`. The wake job now reads each MSB/LSB pair.
 
 ## What it shows and what it does not
 

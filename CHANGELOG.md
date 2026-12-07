@@ -18,8 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced `wake()` with the poll-driven job
   `startWake(operationId, deadlineMs)` (`JobKind::WAKE`, new phase
   `JobPhase::DRAIN_STALE_DATA`). While the chip is still asleep it reads
-  `DATAx_MSB` of every physical channel, then writes the waking CONFIG value:
-  3 transfers on LDC1612, 5 on LDC1614. It returns `OK` without admitting a
+  `DATAx_MSB` and then `DATAx_LSB` of every physical channel, then writes the
+  waking CONFIG value: 5 transfers on LDC1612, 9 on LDC1614. It returns `OK` without admitting a
   job when the chip is already active. The example `wake` command is now a
   scheduled job in both CLIs and prints `wake already_active=1` when no job
   was needed; the HIL runner checks it as a job.

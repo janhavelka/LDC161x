@@ -59,9 +59,12 @@ material are deliberately excluded from the public site.
 ## Evidence Boundaries
 
 The repository-only [`reports/`](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md)
-archive retains only canonical structured HIL evidence and its SHA-256-bound raw
-serial captures. Implementation work is planned as executable promptsets in
-the repository-only [`prompts/`](https://github.com/janhavelka/LDC161x/blob/main/docs/prompts/README.md)
+directory keeps short Markdown reports of the HIL and bench runs that current
+statements rely on. Raw runner JSON and serial transcripts are kept outside the
+tree; each report names its raw files and where they are, and each runner
+report gives the transcript's size and SHA-256 digest. The 2026-08-04 raw files
+remain recoverable from commit `695b572`. Implementation work is planned as
+executable promptsets in the repository-only [`prompts/`](https://github.com/janhavelka/LDC161x/blob/main/docs/prompts/README.md)
 directory, each with its status and resolution record. Superseded experiments,
 generated reports and consumer-specific ledgers remain available through Git
 history instead of the current tree. Current behavior is defined by the public

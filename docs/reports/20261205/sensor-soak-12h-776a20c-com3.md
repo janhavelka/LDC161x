@@ -23,7 +23,8 @@ sequential CH0/CH1 profile; the soak sampled CH0 only.
 CH0 frequency: 103,459 samples between 3,385,511 and 3,385,744 Hz. The one
 lower sample, 3,380,859.375 Hz with DATA_LSB `0x0000`, was the first sample of
 cycle 1, right after the gate's final `wake`; the gate's four mode-matrix wakes
-show the same pattern (see the [`c52444c` report](sensor-hil-c52444c-com3.md)).
+show the same pattern (see the [`c52444c` report](sensor-hil-c52444c-com3.md),
+which also gives the cause found later).
 All values were inside the configured 1.5-5.5 MHz bounds.
 
 The counts were checked against the raw transcript with an independent parser
