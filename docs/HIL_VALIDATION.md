@@ -464,9 +464,9 @@ not exercise those timing boundaries.
   not show, and the raw files' names, sizes, SHA-256 digests and location.
 - At least one raw serial transcript or logic-analyzer trace must be retained
   for production acceptance of the exact board, sensor, wiring, configuration,
-  and release revision. Sensor-equipped runs exist only for unreleased 4.0.0
-  firmware on F2 (`96399d8`, `c52444c`, `776a20c`, `1992a80`); none exists
-  for the published `v3.2.0` commit.
+  and release revision. Sensor-equipped runs exist only for 4.0.0 development
+  firmware on F2 (`96399d8`, `c52444c`, `776a20c`, `1992a80`); `1992a80` has
+  the `v4.0.0` library and example code. None exists for `v3.2.0`.
 - Standalone `*.log` files are ignored as temporary output. Name a reviewed raw
   capture `.serial.txt` and keep it with the release or bench archive.
 - Dry-run, no-port, `NOT_RUN`, and empty-payload outputs are temporary review

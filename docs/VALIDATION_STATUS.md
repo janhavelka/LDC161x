@@ -7,16 +7,19 @@ hardware validation.
 ## Release state
 
 `library.json` is the version source of truth. The latest published release is
-`3.2.0`, the annotated tag `v3.2.0` on commit `eacd0ae`. Current `main` stages version `4.0.0` for the family API rename,
-the poll-driven `startWake()` job, and the renamed pending-conversion evidence,
-and includes the fixes listed under `Unreleased` in `CHANGELOG.md`.
+`4.0.0`, the annotated tag `v4.0.0`. It renames the family API, adds the
+poll-driven `startWake()` job, renames the pending-conversion evidence, and
+includes the fixes listed under `4.0.0` in `CHANGELOG.md`. The previous
+release `3.2.0` is the annotated tag `v3.2.0` on commit `eacd0ae`.
 The historical annotated tag `v3.1.0` remains at
 the pre-audit commit `9a86034`. For the next publication, confirm the staged version via
 `scripts/generate_version.py` plus a new annotated tag on a reviewed commit that
 passes the required software checks and CI; `docs/RELEASING.md` holds the
 procedure. Never move or reinterpret an existing tag.
 
-No reported run qualifies the exact release commit on a sensor-equipped target.
+No reported run used firmware built from the exact `v4.0.0` commit. The
+release commit changes only documentation after `1992a80`, so its library and
+example code match the `1992a80` runs below.
 The strongest ESP32-S2/LDC1614 no-sensor (F1) result used clean firmware commit
 `e4d0436` (library 3.1.0). Later repository changes include behavior-changing
 fixes to clock validation and timing, identity trust, configuration replay,
@@ -32,14 +35,15 @@ reports are in the repository-only
 and [`docs/reports/20261207/`](https://github.com/janhavelka/LDC161x/tree/main/docs/reports/20261207)
 directories, indexed in
 [HIL evidence reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
-That firmware is unreleased 4.0.0, not the release commit. Repeat HIL on the
-exact release firmware before making a current hardware claim.
+That firmware is 4.0.0 development firmware; `1992a80` has the release's
+library and example code. Repeat HIL on the exact firmware of a product
+before making a hardware claim for it.
 
 ## Required software checks
 
 The 2026-10-03 audit and its corrections are recorded in
 [Code audit resolution](https://github.com/janhavelka/LDC161x/blob/main/docs/CODE_AUDIT_RESOLUTION.md#datasheet-and-portability-review-2026-10-03).
-They are unreleased changes on top of `3.2.0`, not new physical evidence.
+They were released in `4.0.0` on top of `3.2.0` and are not physical evidence.
 
 Run these from a clean checkout of the proposed release commit:
 

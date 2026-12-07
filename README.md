@@ -10,9 +10,9 @@ I2C callbacks and monotonic time; no particular application, RTOS, or board is
 required. The maintained Arduino and native ESP-IDF examples target ESP32-S2/S3
 and keep their framework dependencies outside the library.
 
-The latest published release is **3.2.0**. This branch stages **4.0.0** for
-the family API rename, the poll-driven `startWake()` job, and the renamed
-pending-conversion evidence. See [Unreleased changes](CHANGELOG.md#unreleased). Deployment requires
+The latest published release is **4.0.0**. It renames the driver family
+API, adds the poll-driven `startWake()` job, and renames the
+pending-conversion evidence; see the [4.0.0 changes](CHANGELOG.md#400---2026-12-07). Deployment requires
 evidence for the exact board, address strap, reference clock, LC sensors,
 channel mapping, INTB/SD wiring, fault policy, calibration, cadence, and soak
 conditions. See the
@@ -480,7 +480,7 @@ no sensor (F1), clean `e4d0436` (library 3.1.0) passed the 187-command
 non-reset matrix and a one-hour non-reset soak (2,926 cycles and 32,186
 commands with zero failures, unknowns, or resets); `RESET_DEV` failed there on
 `5e3199e`, and that failure is unresolved. On two ESP32-S3 boards with an
-LDC1612 sensor head (F2), unreleased 4.0.0 firmware passed the sensor HIL gate
+LDC1612 sensor head (F2), 4.0.0 development firmware passed the sensor HIL gate
 with the Arduino example on clean `96399d8`, `c52444c`, `776a20c`, and
 `1992a80`, including `stress_reset` 10/10 in each, and a 12-hour CH0 sensor
 soak on `776a20c` (10,346 cycles with zero failures or resets). On `1992a80`

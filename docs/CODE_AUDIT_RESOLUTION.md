@@ -5,7 +5,7 @@ at the end of this document supersedes the interpretation of F11: encodings
 0/1 exist, but Table 43 requires SETTLECOUNT greater than 3 for any selected
 operating channel, including single-channel mode.
 
-The unreleased 4.0.0 changes listed in `CHANGELOG.md` supersede further
+The 4.0.0 changes listed in `CHANGELOG.md` supersede further
 statements below. A STATUS read does not clear `UNREADCONVx` (datasheet p. 47
 and bench), so the SNOA959 premise of the 2026-10-03 "Destructive readiness"
 finding no longer describes the device model; readiness still comes from the
