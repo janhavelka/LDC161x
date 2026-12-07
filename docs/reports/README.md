@@ -17,12 +17,13 @@ history for the 2026-08-04 runs, on the bench host for later runs.
 | ID | Board | Device and sensors | Bus and stack |
 | --- | --- | --- | --- |
 | F1 | ESP32-S2 on COM8 | LDC1614 at `0x2A`, no coils or sensors | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5 |
-| F2 | ESP32-S3 (QFN56 rev v0.2), two boards of the same design on COM18 and COM3 | Likal_coils head: LDC1612 at `0x2A`, CH0 main coil, CH1 reference coil (16+16-turn 12 mm PCB coils, 300 pF C0G tanks), external 24 MHz oscillator on CLKIN, coils in free air; INTB and SD not used | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example environment `esp32s3_likal_head` on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5 |
+| F2 | ESP32-S3 (QFN56 rev v0.2), two boards of the same design on COM18 and COM3 | Likal_coils head: LDC1612 at `0x2A`, CH0 main coil, CH1 reference coil (16+16-turn 12 mm PCB coils, 300 pF C0G tanks), external 24 MHz oscillator on CLKIN, coils in free air; INTB and SD not used | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example environment `esp32s3_likal_head` on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5; native ESP-IDF example with `sdkconfig.defaults.usb_serial_jtag` and `sdkconfig.defaults.likal_head` on ESP-IDF v6.0.1 |
 
 F2 runs the compiled `esp32s3_likal_head` profile: CH0/CH1 sequential, RCOUNT
 6000, SETTLECOUNT 150, dividers 1, drive code 20, sensor bounds 1.5-5.5 MHz.
-Both fixtures use the shared ESP-IDF new-master example transport. No native
-ESP-IDF example run has a report yet.
+Both fixtures use the shared ESP-IDF new-master example transport. The only
+runner report for the native ESP-IDF example is the `1992a80` gate and
+one-hour soak on COM3; the 2026-12-07 wake LSB bench also used that example.
 
 ## Reports
 
@@ -41,10 +42,12 @@ ESP-IDF example run has a report yet.
 | 2026-12-05 | F2, COM3 | `776a20c` clean | [First 12-hour soak attempt](20261205/sensor-soak-aborted-776a20c-com3.md) | `FAIL`: runner transcript limit after about 4 h, no device failure |
 | 2026-12-05 to 06 | F2, COM3 | `776a20c` clean | [Sensor gate and 12-hour soak](20261205/sensor-soak-12h-776a20c-com3.md) | `PASS` 84/84, 10,346 cycles |
 | 2026-12-07 | F2, COM3 | `c8ceed1` clean, ESP-IDF v6.0.1 | [Post-wake DATA_LSB `0x0000`: cause](20261207/wake-lsb-latch-bench-com3.md) | Bench record |
+| 2026-12-07 | F2, COM3 | `1992a80` clean, ESP-IDF v6.0.1 | [Native ESP-IDF sensor gate and one-hour soak](20261207/sensor-soak-1h-idf-1992a80-com3.md) | `PASS` 84/84, 1,479 cycles |
+| 2026-12-07 | F2, COM3 | `1992a80` clean | [Sensor HIL gate, Arduino example](20261207/sensor-hil-arduino-1992a80-com3.md) | `PASS` 82/82 |
 
-`776a20c` is the most recent firmware with hardware evidence; changes after it
-up to `695b572` touch documentation only. The F1 runs used library 3.1.0 and
-do not describe current driver behavior.
+`1992a80` is the most recent firmware with hardware evidence, with both the
+Arduino and the native ESP-IDF example. The F1 runs used library 3.1.0 and do
+not describe current driver behavior.
 
 ## Retention
 

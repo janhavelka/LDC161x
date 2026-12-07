@@ -48,7 +48,9 @@ effect so a test covers it.
 
 - Shows the effect and the fix sequence on this LDC1612 with raw register
   reads, three cases, one or two repetitions each.
-- Does not show that the fixed wake job removes the effect in a full HIL gate;
-  firmware with the fix needs its own run.
+- Does not itself show that the fixed wake job removes the effect in a full
+  HIL gate. The later `1992a80` gates show it removed in the mode matrix on
+  both stacks: [Arduino example](sensor-hil-arduino-1992a80-com3.md) and
+  [native ESP-IDF example](sensor-soak-1h-idf-1992a80-com3.md).
 - Does not establish the internal mechanism or whether it applies to the
   LDC1614 or to reads that are not related to sleep.

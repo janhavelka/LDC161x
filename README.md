@@ -481,9 +481,13 @@ non-reset matrix and a one-hour non-reset soak (2,926 cycles and 32,186
 commands with zero failures, unknowns, or resets); `RESET_DEV` failed there on
 `5e3199e`, and that failure is unresolved. On two ESP32-S3 boards with an
 LDC1612 sensor head (F2), unreleased 4.0.0 firmware passed the sensor HIL gate
-on clean `96399d8`, `c52444c`, and `776a20c`, including `stress_reset` 10/10
-in each, and a 12-hour CH0 sensor soak on `776a20c` (10,346 cycles with zero
-failures or resets). Each result covers only its own fixture and commit; none
+with the Arduino example on clean `96399d8`, `c52444c`, `776a20c`, and
+`1992a80`, including `stress_reset` 10/10 in each, and a 12-hour CH0 sensor
+soak on `776a20c` (10,346 cycles with zero failures or resets). On `1992a80`
+the native ESP-IDF example (ESP-IDF v6.0.1) also passed the sensor gate and a
+one-hour CH0 soak (1,479 cycles with zero failures or resets), and both
+examples read a normal first sample after every mode-matrix wake. Each result
+covers only its own fixture and commit; none
 is exact-release target acceptance. See [HIL validation](docs/HIL_VALIDATION.md)
 and the repository-only
 [report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md)
