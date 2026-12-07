@@ -2478,6 +2478,206 @@ class SensorSoakAndCaptureBoundsTests(unittest.TestCase):
             finally:
                 journal.close()
 
+    def test_raw_transcript_limit_fits_maximum_soak_at_measured_rate(self) -> None:
+        # Measured 2026-12-05 on ESP32-S3 with an LDC1612, sensor soak with
+        # --soak-sample-count 10 --soak-cycle-delay-s 1: the former 128 MiB
+        # limit filled in 4 h 04 min.
+        measured_bytes_per_s = 128 * 1024 * 1024 / (4 * 3600 + 4 * 60)
+        self.assertGreaterEqual(
+            runner.MAX_TRANSCRIPT_BYTES,
+            2 * runner.MAX_SOAK_DURATION_S * measured_bytes_per_s,
+        )
+        self.assertEqual(runner.MAX_TRANSCRIPT_BYTES,
+                         runner.TranscriptJournal("raw.txt").limit_bytes())
+        # Without a raw file the whole transcript is in memory, so the old
+        # in-memory bound remains the capture limit.
+        self.assertEqual(runner.MAX_TRANSCRIPT_MEMORY_BYTES,
+                         runner.TranscriptJournal("").limit_bytes())
+        self.assertLess(
+            runner.MAX_TRANSCRIPT_MEMORY_BYTES + runner.MAX_TRANSCRIPT_EVIDENCE_BYTES,
+            runner.MAX_TRANSCRIPT_BYTES,
+        )
+
+    def test_journal_memory_stays_bounded_while_raw_file_grows(self) -> None:
+        memory_limit = 4096
+        evidence_limit = 1024
+
+        def memory_bytes(journal) -> int:
+            return sum(len(part.encode("utf-8")) + 1 for part in journal.parts)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "capture.txt"
+            journal = runner.TranscriptJournal(str(path))
+            journal.open()
+            try:
+                with patch.object(runner, "MAX_TRANSCRIPT_MEMORY_BYTES", memory_limit), \
+                        patch.object(runner, "MAX_TRANSCRIPT_EVIDENCE_BYTES", evidence_limit):
+                    journal.append("### command 1: version\n" + version_output())
+                    for cycle in range(1, 121):
+                        journal.append(f"### soak cycle {cycle} command 1: version\n"
+                                       + version_output())
+                        journal.append(f"### soak cycle {cycle} command 2: samplerate 0 2\n"
+                                       + samplerate_output())
+                    self.assertFalse(journal.mirror_complete)
+                    bound = memory_limit + evidence_limit + len(runner.TRANSCRIPT_MIRROR_NOTICE) + 1
+                    self.assertLessEqual(memory_bytes(journal), bound)
+                    self.assertGreater(path.stat().st_size, 20 * bound)
+
+                    # Distinct identity lines after the mirror stay visible to
+                    # the run-wide consistency check.
+                    args = runner.parse_args(["--expected-firmware-commit", "abcdef1"])
+                    probe = [{"command": "probe", "status": "PASS", "output": probe_output()}]
+                    runner.append_expectation_results(args, probe, journal.text())
+                    self.assertNotIn("expect-consistent-firmware",
+                                     [item["command"] for item in probe])
+                    journal.append("### soak cycle 121 command 1: version\n"
+                                   + version_output("abcdef2"))
+                    probe = [{"command": "probe", "status": "PASS", "output": probe_output()}]
+                    runner.append_expectation_results(args, probe, journal.text())
+                    self.assertIn("expect-consistent-firmware",
+                                  [item["command"] for item in probe])
+                    text = journal.text()
+                    self.assertEqual(1, text.count(runner.TRANSCRIPT_MIRROR_NOTICE))
+                    self.assertEqual(1, text.count("firmware_git=abcdef2"))
+                    self.assertNotIn("### soak cycle 120 ", text)
+
+                    # Distinct identity lines are bounded too; overflow fails
+                    # explicitly instead of dropping evidence silently.
+                    with self.assertRaisesRegex(RuntimeError, "identity evidence limit"):
+                        for index in range(100):
+                            journal.append(version_output(f"{index:07x}"))
+                    journal.append("### soak cycle 122 command 1: version\n"
+                                   + version_output("abcdef3"))
+                    self.assertLessEqual(
+                        memory_bytes(journal),
+                        bound + len(runner.TRANSCRIPT_EVIDENCE_LIMIT_MARKER) + 1,
+                    )
+                raw = path.read_text(encoding="utf-8")
+                self.assertEqual(120, raw.count("command 2: samplerate 0 2"))
+                self.assertIn("firmware_git=abcdef3", raw)
+            finally:
+                journal.close()
+
+    def test_markdown_references_oversize_transcript_instead_of_embedding(self) -> None:
+        result = runner.make_result(runner.parse_args(["--dry-run"]))
+        result["transcript"] = "### startup\nsmall target output\n"
+        self.assertIn("small target output", runner.render_markdown(result))
+
+        result["transcript"] = "x" * (runner.MAX_MARKDOWN_TRANSCRIPT_BYTES + 1)
+        markdown = runner.render_markdown(result)
+        self.assertNotIn("x" * 1000, markdown)
+        self.assertIn("Transcript not embedded", markdown)
+        self.assertIn("JSON `transcript` field", markdown)
+        self.assertLess(len(markdown), 64 * 1024)
+
+        result["transcript"] = "### startup\nsmall target output\n"
+        result["transcript_capture"]["memory_complete"] = False
+        result["raw_transcript"] = {"file": "raw.txt", "bytes": 3, "sha256": "0" * 64}
+        markdown = runner.render_markdown(result)
+        self.assertNotIn("small target output", markdown)
+        self.assertIn("only partly held in memory", markdown)
+        self.assertIn("Raw transcript file: `raw.txt`", markdown)
+
+    def test_capture_limit_during_soak_reports_what_ran(self) -> None:
+        class NoSensorSerial(FakeSerialBase):
+            def write(self, payload: bytes) -> int:
+                outputs = {
+                    "version": version_output(),
+                    "cfg": cfg_output(),
+                    "probe": probe_output(),
+                    "status": status_output(),
+                    "sleep": sync_output("sleep"),
+                    "wake": async_output("wake", 0),
+                    "busrecover confirm": sync_output("busrecover"),
+                    "state": recovery_state_output(),
+                    "init": async_output("init", 51),
+                    "drv": drv_output(),
+                }
+                self.buffer.extend(outputs[payload.decode().strip()].encode())
+                return len(payload)
+
+        self.install_serial(NoSensorSerial)
+        capture_limit = 40000
+        for streamed in (True, False):
+            with self.subTest(raw_transcript_out=streamed), \
+                    tempfile.TemporaryDirectory() as temporary:
+                raw = Path(temporary) / "raw.txt"
+                json_path = Path(temporary) / "result.json"
+                markdown_path = Path(temporary) / "result.md"
+                arguments = [
+                    "--port", "FAKE", "--profile", "arduino", "--fixture", "no-sensor",
+                    "--startup-delay-s", "0", "--idle-gap-s", "0.01",
+                    "--skip-default-commands", "--command", "version", "--command", "cfg",
+                    "--command", "probe", "--command", "drv", "--allow-reduced-soak-gate",
+                    "--expected-firmware-commit", "abcdef1", "--operator", "test",
+                    "--board", "fake", "--include-long-soak", "--soak-duration-s", "20",
+                    "--soak-cycle-delay-s", "0", "--json-out", str(json_path),
+                    "--markdown-out", str(markdown_path), "--quiet",
+                ]
+                if streamed:
+                    arguments.extend(["--raw-transcript-out", str(raw)])
+                args = runner.parse_args(arguments)
+                # With a raw file, memory holds less than the file; without
+                # one, memory holds the whole transcript up to its limit.
+                memory_limit = 10000 if streamed else capture_limit
+                with patch.object(runner, "MAX_TRANSCRIPT_BYTES", capture_limit), \
+                        patch.object(runner, "MAX_TRANSCRIPT_MEMORY_BYTES", memory_limit):
+                    result = runner.make_result(args)
+                    runner.write_outputs(args, result)
+                artifact = json.loads(json_path.read_text(encoding="utf-8"))
+                markdown = markdown_path.read_text(encoding="utf-8")
+
+                self.assertEqual("FAIL", result["overall_status"])
+                self.assertIn("capture limit", result["serial_failure"]["message"])
+                soak = result["soak"]
+                self.assertEqual("FAIL", soak["status"])
+                self.assertTrue(soak["started"])
+                self.assertNotIn("did not start", soak["reason"])
+                self.assertIn("capture limit", soak["reason"])
+                self.assertIn(f"after {soak['cycle_count']} complete cycles", soak["reason"])
+                self.assertGreaterEqual(soak["cycle_count"], 2)
+                self.assertEqual(soak["cycle_count"] + 1, soak["incomplete_cycle"])
+                self.assertEqual(
+                    sum(sum(counts.values()) for counts in soak["command_counts"].values()),
+                    soak["command_count"],
+                )
+                self.assertGreater(
+                    soak["command_count"],
+                    soak["cycle_count"] * len(runner.NO_SENSOR_SOAK_COMMANDS),
+                )
+                self.assertEqual(0, soak["failure_count"])
+                self.assertEqual(0, soak["reset_count"])
+                # The fake soak can finish within one Windows clock tick.
+                self.assertIsInstance(soak["elapsed_s"], float)
+                self.assertGreaterEqual(soak["elapsed_s"], 0.0)
+                self.assertEqual(soak, artifact["soak"])
+                self.assertIn(f"Cycles: `{soak['cycle_count']}`", markdown)
+                capture = result["transcript_capture"]
+                self.assertTrue(capture["limit_exceeded"])
+                self.assertEqual(capture_limit, capture["limit_bytes"])
+                self.assertEqual(streamed, capture["streamed_to_raw_file"])
+                self.assertEqual(not streamed, capture["memory_complete"])
+
+                if streamed:
+                    raw_bytes = raw.read_bytes()
+                    raw_text = raw_bytes.decode("utf-8")
+                    self.assertLessEqual(len(raw_bytes), capture_limit)
+                    self.assertTrue(raw_text.endswith(runner.TRANSCRIPT_LIMIT_MARKER + "\n"))
+                    self.assertIn(f"### soak cycle {soak['cycle_count']} ", raw_text)
+                    self.assertGreater(raw_text.count("### soak cycle"),
+                                       result["transcript"].count("### soak cycle"))
+                    self.assertNotIn("transcript", artifact)
+                    self.assertEqual(len(raw_bytes), artifact["raw_transcript"]["bytes"])
+                    self.assertEqual(hashlib.sha256(raw_bytes).hexdigest(),
+                                     artifact["raw_transcript"]["sha256"])
+                    self.assertIn("Transcript not embedded", markdown)
+                    self.assertNotIn("### soak cycle", markdown)
+                else:
+                    self.assertFalse(raw.exists())
+                    self.assertIn(runner.TRANSCRIPT_LIMIT_MARKER, artifact["transcript"])
+                    self.assertLessEqual(len(artifact["transcript"].encode("utf-8")),
+                                         capture_limit)
+
 
 class BoundsAndSelfTestTests(unittest.TestCase):
     def assert_parse_fails(self, arguments) -> None:

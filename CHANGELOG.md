@@ -142,6 +142,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also runs as a `post:` script and adds the build time and commit to project
   sources only.
 
+- The HIL runner no longer ends long soaks at 128 MiB of transcript. With
+  `--raw-transcript-out` it streams the raw transcript up to 2 GiB
+  (`MAX_TRANSCRIPT_BYTES`); a 24-hour sensor soak at the default cadence
+  writes about 0.8 GB (measured 9.2 kB/s on ESP32-S3 with an LDC1612). Host
+  memory keeps at most 128 MiB of transcript and then only distinct identity
+  and binding lines, so the run-wide consistency checks still cover the
+  whole run. The raw file is no longer rewritten from memory, Markdown embeds
+  a transcript only up to 1 MiB, and a soak stopped by a capture limit, file
+  error or interrupt records its complete cycles instead of reporting that it
+  did not start. Without `--raw-transcript-out` the 128 MiB limit remains.
+
 ### Changed
 
 - Unified author, copyright and contact metadata: THYMOS Solution s.r.o., Jan Havelka, info@thymos.cz.

@@ -21,7 +21,7 @@ import time
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional, TextIO, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, TextIO, Tuple
 
 from ldc161x_cli_contract import (
     COMMAND_BY_NAME,
@@ -44,8 +44,28 @@ MAX_COMMAND_SET_REPETITIONS = 100
 MAX_SOAK_DURATION_S = 24 * 60 * 60
 MAX_SOAK_CYCLE_DELAY_S = 60.0
 MAX_RESPONSE_BYTES = 1024 * 1024
-MAX_TRANSCRIPT_BYTES = 128 * 1024 * 1024
+# Raw transcript limit for a run streamed to --raw-transcript-out. Measured on
+# ESP32-S3 with an LDC1612 (2026-12-05): a sensor soak cycle with
+# --soak-sample-count 10 and --soak-cycle-delay-s 1 writes about 11 KB, and
+# 128 MiB filled in 4 h 04 min, which is about 9.2 kB/s. A MAX_SOAK_DURATION_S
+# soak at that rate writes about 0.8 GB, so 2 GiB leaves about 2.7x margin.
+MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024 * 1024
+# Bound for the transcript text held in memory. Without --raw-transcript-out
+# memory holds the whole transcript, so this is also that run's capture limit.
+MAX_TRANSCRIPT_MEMORY_BYTES = 128 * 1024 * 1024
+# Distinct identity/binding lines kept in memory after the mirror is full.
+MAX_TRANSCRIPT_EVIDENCE_BYTES = 1024 * 1024
+# Larger transcripts are referenced, not embedded, in the Markdown rendering.
+MAX_MARKDOWN_TRANSCRIPT_BYTES = 1024 * 1024
 RESPONSE_LIMIT_MARKER = "runner response capture limit exceeded; incomplete output; FAIL"
+TRANSCRIPT_LIMIT_MARKER = "### runner capture limit exceeded; incomplete transcript; FAIL"
+TRANSCRIPT_MIRROR_NOTICE = (
+    "### runner in-memory transcript limit reached; later output is only in "
+    "the raw transcript file; distinct identity evidence lines follow"
+)
+TRANSCRIPT_EVIDENCE_LIMIT_MARKER = (
+    "### runner identity evidence limit exceeded; incomplete evidence; FAIL"
+)
 SERIAL_LINE_STATES = ("on", "off", "unchanged")
 HELP_SECTION_LABELS = {
     "Common": "Common",
@@ -94,32 +114,54 @@ class SerialRunFailure(RuntimeError):
 
 
 class TranscriptJournal:
-    """Incremental raw transcript with an in-memory mirror for classification."""
+    """Incremental raw transcript with a bounded in-memory mirror.
+
+    With a file, every section is streamed to it up to MAX_TRANSCRIPT_BYTES.
+    Memory keeps whole sections up to MAX_TRANSCRIPT_MEMORY_BYTES for the
+    classifiers. After that it keeps only distinct lines that match
+    TRANSCRIPT_EVIDENCE_PATTERNS, so the run-wide identity and binding checks
+    still see every contradictory record. Without a file, memory holds the
+    whole transcript and MAX_TRANSCRIPT_MEMORY_BYTES is the capture limit.
+    """
 
     def __init__(self, path: str) -> None:
         self.path = Path(path) if path else None
         self.parts: List[str] = []
+        self.streamed = False
+        self.mirror_complete = True
+        self.byte_count = 0
         self._stream: Optional[TextIO] = None
-        self._byte_count = 0
+        self._mirror_bytes = 0
+        self._evidence: Set[str] = set()
+        self._evidence_bytes = 0
+        self._evidence_exceeded = False
         self._limit_exceeded = False
 
     def open(self) -> None:
         if self.path is not None:
             self._stream = self.path.open("w", encoding="utf-8", newline="\n")
+            self.streamed = True
+
+    def limit_bytes(self) -> int:
+        return (MAX_TRANSCRIPT_BYTES if self.path is not None
+                else MAX_TRANSCRIPT_MEMORY_BYTES)
 
     def append(self, section: str) -> None:
         if self._limit_exceeded:
             return
+        limit = self.limit_bytes()
         encoded = section.encode("utf-8")
         # Reserve space for the failure marker before admitting normal text.
-        exceeds = self._byte_count + len(encoded) + 1 > MAX_TRANSCRIPT_BYTES - 128
+        exceeds = self.byte_count + len(encoded) + 1 > limit - 128
         if exceeds:
-            remaining = max(0, MAX_TRANSCRIPT_BYTES - self._byte_count - 128)
+            remaining = max(0, limit - self.byte_count - 128)
             section = encoded[:remaining].decode("utf-8", errors="ignore")
-            section += "\n### runner capture limit exceeded; incomplete transcript; FAIL\n"
+            section += "\n" + TRANSCRIPT_LIMIT_MARKER + "\n"
             self._limit_exceeded = True
-        self._byte_count += len(section.encode("utf-8")) + 1
-        self.parts.append(section)
+        self.byte_count += len(section.encode("utf-8")) + 1
+        evidence_exceeded = self._mirror(section)
+        if exceeds and not self.mirror_complete:
+            self.parts.append(TRANSCRIPT_LIMIT_MARKER)
         if self._stream is not None:
             if self._stream.tell() != 0:
                 self._stream.write("\n")
@@ -127,7 +169,49 @@ class TranscriptJournal:
             self._stream.flush()
             os.fsync(self._stream.fileno())
         if exceeds:
-            raise RuntimeError("bounded transcript capture limit exceeded")
+            raise RuntimeError(
+                f"bounded transcript capture limit exceeded ({limit} bytes)"
+            )
+        if evidence_exceeded:
+            raise RuntimeError(
+                "bounded in-memory identity evidence limit exceeded "
+                f"({MAX_TRANSCRIPT_EVIDENCE_BYTES} bytes)"
+            )
+
+    def _mirror(self, section: str) -> bool:
+        """Keep a section in memory; return True when evidence overflows."""
+        size = len(section.encode("utf-8")) + 1
+        if self.mirror_complete:
+            if self._mirror_bytes + size <= MAX_TRANSCRIPT_MEMORY_BYTES:
+                self.parts.append(section)
+                self._mirror_bytes += size
+                return False
+            self.mirror_complete = False
+            self.parts.append(TRANSCRIPT_MIRROR_NOTICE)
+        if self._evidence_exceeded:
+            return False
+        for line in section.splitlines():
+            if line in self._evidence or not any(
+                    pattern.search(line) for pattern in TRANSCRIPT_EVIDENCE_PATTERNS):
+                continue
+            line_size = len(line.encode("utf-8")) + 1
+            if self._evidence_bytes + line_size > MAX_TRANSCRIPT_EVIDENCE_BYTES:
+                self._evidence_exceeded = True
+                self.parts.append(TRANSCRIPT_EVIDENCE_LIMIT_MARKER)
+                return True
+            self._evidence.add(line)
+            self._evidence_bytes += line_size
+            self.parts.append(line)
+        return False
+
+    def summary(self) -> Dict[str, object]:
+        return {
+            "streamed_to_raw_file": self.streamed,
+            "limit_bytes": self.limit_bytes(),
+            "limit_exceeded": self._limit_exceeded,
+            "memory_limit_bytes": MAX_TRANSCRIPT_MEMORY_BYTES,
+            "memory_complete": self.mirror_complete,
+        }
 
     def text(self) -> str:
         return "\n".join(self.parts)
@@ -832,6 +916,13 @@ FIRMWARE_STARTUP_BANNER_PATTERN = re.compile(
     r"===\s*LDC161(?:x|4)\s+(?:Arduino|Native ESP-IDF)\s+"
     r"Diagnostic Bring-up Example\s*===",
     re.IGNORECASE,
+)
+# Records that append_expectation_results() compares across the whole run.
+# Each is printed on one line, so the journal can keep matching lines alone
+# once its in-memory mirror is full.
+TRANSCRIPT_EVIDENCE_PATTERNS = (
+    FIRMWARE_VERSION_PATTERN, FIRMWARE_GIT_PATTERN, FIRMWARE_STATUS_PATTERN,
+    RUNTIME_VERSION_PATTERN, *ADDRESS_PATTERNS, *CHANNEL_COUNT_PATTERNS,
 )
 
 
@@ -2865,8 +2956,10 @@ def not_run_command_results(commands: List[str], reason: str) -> List[Dict[str, 
 def run_serial_commands(
     args: argparse.Namespace,
     commands: List[str],
+    journal: Optional[TranscriptJournal] = None,
 ) -> Tuple[List[Dict[str, object]], str, str, float, Optional[Dict[str, object]]]:
-    journal = TranscriptJournal(args.raw_transcript_out)
+    if journal is None:
+        journal = TranscriptJournal(args.raw_transcript_out)
     try:
         journal.open()
     except Exception as exc:
@@ -2891,7 +2984,6 @@ def run_serial_commands(
     scoped_expected_failures = compile_scoped_expected_failures(
         args.expected_failure
     )
-    transcript_parts = journal.parts
     results: List[Dict[str, object]] = []
     startup_elapsed_s = 0.0
     soak_summary: Optional[Dict[str, object]] = None
@@ -2987,7 +3079,7 @@ def run_serial_commands(
                     f"{type(exc).__name__}: {exc}\n"
                 )
                 raise SerialRunFailure(
-                    str(exc), list(results), "\n".join(transcript_parts),
+                    str(exc), list(results), journal.text(),
                     startup_elapsed_s, soak_summary, type(exc).__name__,
                     serial_opened,
                 ) from exc
@@ -3030,7 +3122,7 @@ def run_serial_commands(
             args.include_long_soak and args.soak_duration_s > 0.0
         )
         gate_failure = base_acceptance_failure(
-            args, commands, results, "\n".join(transcript_parts)
+            args, commands, results, journal.text()
         ) if soak_requested else None
         if soak_requested and gate_failure is not None:
             soak_summary = {
@@ -3053,6 +3145,7 @@ def run_serial_commands(
             soak_start = time.monotonic()
             soak_deadline = soak_start + args.soak_duration_s
             cycle_count = 0
+            current_cycle = 0
             command_count = 0
             failure_count = 0
             unknown_count = 0
@@ -3066,105 +3159,110 @@ def run_serial_commands(
             }
             non_pass_details: List[Dict[str, object]] = []
 
-            while cycle_count == 0 or time.monotonic() < soak_deadline:
-                current_cycle = cycle_count + 1
-                for command in cycle_commands:
-                    command_count += 1
-                    try:
-                        result = enforce_soak_invariant(command, execute(command))
-                    except Exception as exc:
-                        elapsed_s = time.monotonic() - soak_start
-                        soak_summary = {
-                            "status": "FAIL",
-                            "reason": f"runner exception during soak: {exc}",
-                            "started": True,
-                            "requested_duration_s": args.soak_duration_s,
-                            "elapsed_s": elapsed_s,
-                            "cycle_count": cycle_count,
-                            "incomplete_cycle": current_cycle,
-                            "command_count": command_count - 1,
-                            "command_counts": command_counts,
-                            "failure_count": failure_count,
-                            "unknown_count": unknown_count,
-                            "reset_count": reset_count,
-                            "worst_latency_s": worst_latency_s,
-                            "non_pass_details": non_pass_details,
-                        }
-                        capture(
-                            f"### runner exception during soak cycle "
-                            f"{current_cycle}: {command}\n"
-                            f"{type(exc).__name__}: {exc}\n"
-                        )
-                        raise SerialRunFailure(
-                            str(exc), list(results),
-                            "\n".join(transcript_parts), startup_elapsed_s,
-                            soak_summary, type(exc).__name__, serial_opened,
-                        ) from exc
-                    status = str(result["status"])
-                    command_counts[command][status] += 1
-                    latency_s = float(result["elapsed_s"])
-                    worst_latency_s = max(worst_latency_s, latency_s)
-                    output = str(result["output"])
-                    if has_firmware_startup_banner(output):
-                        reset_count += 1
-                    if status == "FAIL":
-                        failure_count += 1
-                    elif status == "UNKNOWN":
-                        unknown_count += 1
-                    if status != "PASS" and len(non_pass_details) < 20:
-                        non_pass_details.append(
-                            {
-                                "cycle": current_cycle,
-                                "command": command,
-                                "status": status,
-                                "reason": result["reason"],
-                                "output": output,
-                            }
-                        )
-                    capture(
-                        f"### soak cycle {current_cycle} command {command_count}: "
-                        f"{command}\n{output}"
-                    )
+            def soak_progress(status: str, reason: str) -> Dict[str, object]:
+                # Count only classified commands. A cycle that did not finish
+                # is reported as incomplete, never as complete.
+                return {
+                    "status": status,
+                    "reason": reason,
+                    "started": True,
+                    "requested_duration_s": args.soak_duration_s,
+                    "elapsed_s": time.monotonic() - soak_start,
+                    "cycle_count": cycle_count,
+                    "incomplete_cycle": (
+                        current_cycle if current_cycle > cycle_count else None
+                    ),
+                    "command_count": sum(
+                        sum(counts.values()) for counts in command_counts.values()
+                    ),
+                    "command_counts": command_counts,
+                    "failure_count": failure_count,
+                    "unknown_count": unknown_count,
+                    "reset_count": reset_count,
+                    "worst_latency_s": worst_latency_s,
+                    "non_pass_details": non_pass_details,
+                }
 
-                    if status != "PASS" or reset_count:
-                        incomplete_cycle = current_cycle
+            try:
+                while cycle_count == 0 or time.monotonic() < soak_deadline:
+                    current_cycle = cycle_count + 1
+                    for command in cycle_commands:
+                        command_count += 1
+                        try:
+                            result = enforce_soak_invariant(command, execute(command))
+                        except Exception as exc:
+                            soak_summary = soak_progress(
+                                "FAIL", f"runner exception during soak: {exc}"
+                            )
+                            capture(
+                                f"### runner exception during soak cycle "
+                                f"{current_cycle}: {command}\n"
+                                f"{type(exc).__name__}: {exc}\n"
+                            )
+                            raise SerialRunFailure(
+                                str(exc), list(results),
+                                journal.text(), startup_elapsed_s,
+                                soak_summary, type(exc).__name__, serial_opened,
+                            ) from exc
+                        status = str(result["status"])
+                        command_counts[command][status] += 1
+                        latency_s = float(result["elapsed_s"])
+                        worst_latency_s = max(worst_latency_s, latency_s)
+                        output = str(result["output"])
+                        if has_firmware_startup_banner(output):
+                            reset_count += 1
+                        if status == "FAIL":
+                            failure_count += 1
+                        elif status == "UNKNOWN":
+                            unknown_count += 1
+                        if status != "PASS" and len(non_pass_details) < 20:
+                            non_pass_details.append(
+                                {
+                                    "cycle": current_cycle,
+                                    "command": command,
+                                    "status": status,
+                                    "reason": result["reason"],
+                                    "output": output,
+                                }
+                            )
+                        capture(
+                            f"### soak cycle {current_cycle} command {command_count}: "
+                            f"{command}\n{output}"
+                        )
+
+                        if status != "PASS" or reset_count:
+                            incomplete_cycle = current_cycle
+                            break
+
+                    if incomplete_cycle is not None:
                         break
 
-                if incomplete_cycle is not None:
-                    break
+                    cycle_count = current_cycle
 
-                cycle_count = current_cycle
-
-                if args.verbose:
-                    elapsed_s = time.monotonic() - soak_start
-                    print(
-                        f"[soak cycle {cycle_count}] elapsed={elapsed_s:.1f}s "
-                        f"fail={failure_count} unknown={unknown_count}"
+                    if args.verbose:
+                        elapsed_s = time.monotonic() - soak_start
+                        print(
+                            f"[soak cycle {cycle_count}] elapsed={elapsed_s:.1f}s "
+                            f"fail={failure_count} unknown={unknown_count}"
+                        )
+                    remaining_s = soak_deadline - time.monotonic()
+                    if remaining_s > 0.0 and args.soak_cycle_delay_s > 0.0:
+                        time.sleep(min(args.soak_cycle_delay_s, remaining_s))
+            except BaseException as exc:
+                # A transcript capture limit, file error, or interrupt stops
+                # the soak outside a command; report what actually ran.
+                if soak_summary is None:
+                    soak_summary = soak_progress(
+                        "FAIL",
+                        f"runner stopped the soak after {cycle_count} complete "
+                        f"cycles: {type(exc).__name__}: {exc}",
                     )
-                remaining_s = soak_deadline - time.monotonic()
-                if remaining_s > 0.0 and args.soak_cycle_delay_s > 0.0:
-                    time.sleep(min(args.soak_cycle_delay_s, remaining_s))
+                raise
 
-            elapsed_s = time.monotonic() - soak_start
             soak_status, soak_reason = soak_outcome(
                 cycle_count, failure_count, unknown_count, reset_count
             )
-            soak_summary = {
-                "status": soak_status,
-                "reason": soak_reason,
-                "started": True,
-                "requested_duration_s": args.soak_duration_s,
-                "elapsed_s": elapsed_s,
-                "cycle_count": cycle_count,
-                "incomplete_cycle": incomplete_cycle,
-                "command_count": command_count,
-                "command_counts": command_counts,
-                "failure_count": failure_count,
-                "unknown_count": unknown_count,
-                "reset_count": reset_count,
-                "worst_latency_s": worst_latency_s,
-                "non_pass_details": non_pass_details,
-            }
+            soak_summary = soak_progress(soak_status, soak_reason)
 
     except BaseException as exc:
         run_exception = exc
@@ -3197,7 +3295,7 @@ def run_serial_commands(
 
     journal.close()
 
-    full_transcript = "\n".join(transcript_parts)
+    full_transcript = journal.text()
     firmware_version = firmware_version_from_transcript(full_transcript)
     return results, full_transcript, firmware_version, startup_elapsed_s, soak_summary
 
@@ -3424,6 +3522,7 @@ def make_result(args: argparse.Namespace) -> Dict[str, object]:
     observed_soak: Optional[Dict[str, object]] = None
     serial_failure: Optional[Dict[str, str]] = None
     serial_opened_evidence = False
+    journal = TranscriptJournal(args.raw_transcript_out)
 
     if args.dry_run:
         not_run_reason = "dry-run requested; no serial commands were sent"
@@ -3433,7 +3532,7 @@ def make_result(args: argparse.Namespace) -> Dict[str, object]:
     else:
         try:
             (command_results, transcript, firmware_version, startup_elapsed_s,
-             observed_soak) = run_serial_commands(args, commands)
+             observed_soak) = run_serial_commands(args, commands, journal)
             serial_opened_evidence = True
         except SerialRunFailure as exc:
             command_results = exc.results
@@ -3474,6 +3573,7 @@ def make_result(args: argparse.Namespace) -> Dict[str, object]:
                     "output": "",
                 }
             )
+        journal.close()
 
         if serial_failure is None and transcript_payload(transcript):
             append_matrix_consistency_results(command_results)
@@ -3558,6 +3658,7 @@ def make_result(args: argparse.Namespace) -> Dict[str, object]:
         "not_run_reason": not_run_reason,
         "serial_failure": serial_failure,
         "transcript": transcript,
+        "transcript_capture": journal.summary(),
     }
     result["stress"] = summarize_stress(args, command_results)
     result["sample_rate"] = summarize_sample_rate(args, command_results)
@@ -3713,29 +3814,64 @@ def render_markdown(result: Dict[str, object]) -> str:
         f"Worst latency s: `{soak.get('worst_latency_s', None)}`",
     ])
 
-    transcript = "\n".join(
-        line.rstrip() for line in str(result.get("transcript", "")).splitlines()
-    )
-    lines.extend(["", "## Transcript", "", "```text", transcript, "```", ""])
+    lines.extend(["", "## Transcript", ""])
+    raw = result.get("raw_transcript")
+    if raw:
+        lines.append(
+            f"Raw transcript file: `{raw['file']}` ({raw['bytes']} bytes, "
+            f"SHA-256 `{raw['sha256']}`)"
+        )
+    transcript = str(result.get("transcript", ""))
+    transcript_bytes = len(transcript.encode("utf-8"))
+    capture = result.get("transcript_capture") or {}
+    if not capture.get("memory_complete", True):
+        omitted = "the transcript was only partly held in memory"
+    elif transcript_bytes > MAX_MARKDOWN_TRANSCRIPT_BYTES:
+        omitted = (f"{transcript_bytes} bytes exceeds the "
+                   f"{MAX_MARKDOWN_TRANSCRIPT_BYTES}-byte Markdown limit")
+    else:
+        omitted = ""
+    if omitted:
+        source = ("the raw transcript file" if raw
+                  else "the JSON `transcript` field (`--json-out`)")
+        lines.extend([f"Transcript not embedded: {omitted}; see {source}.", ""])
+    else:
+        transcript = "\n".join(line.rstrip() for line in transcript.splitlines())
+        lines.extend(["```text", transcript, "```", ""])
     return "\n".join(lines)
 
 
-def write_outputs(args: argparse.Namespace, result: Dict[str, object]) -> None:
-    markdown_text = render_markdown(result)
-    transcript = str(result.get("transcript", ""))
+def raw_transcript_metadata(path: Path) -> Dict[str, object]:
+    """Hash the raw transcript in chunks so a large file is never loaded whole."""
+    digest = hashlib.sha256()
+    byte_count = 0
+    with path.open("rb") as stream:
+        while True:
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            byte_count += len(chunk)
+    return {"file": path.name, "bytes": byte_count, "sha256": digest.hexdigest()}
 
+
+def write_outputs(args: argparse.Namespace, result: Dict[str, object]) -> None:
     artifact_result = dict(result)
+    markdown_result = dict(result)
     if args.raw_transcript_out:
         raw_path = Path(args.raw_transcript_out)
-        raw_path.write_text(transcript, encoding="utf-8", newline="\n")
-        raw_bytes = raw_path.read_bytes()
+        capture = result.get("transcript_capture") or {}
+        if not capture.get("streamed_to_raw_file"):
+            # No serial run streamed this file (dry run or no port); write
+            # the in-memory transcript.
+            raw_path.write_text(
+                str(result.get("transcript", "")), encoding="utf-8", newline="\n"
+            )
         artifact_result.pop("transcript", None)
-        artifact_result["raw_transcript"] = {
-            "file": raw_path.name,
-            "bytes": len(raw_bytes),
-            "sha256": hashlib.sha256(raw_bytes).hexdigest(),
-        }
+        artifact_result["raw_transcript"] = raw_transcript_metadata(raw_path)
+        markdown_result["raw_transcript"] = artifact_result["raw_transcript"]
 
+    markdown_text = render_markdown(markdown_result)
     json_text = json.dumps(artifact_result, indent=2, sort_keys=True) + "\n"
 
     if args.json_out:
@@ -3850,7 +3986,17 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
     parser.add_argument("--sample-rate-channel", type=int, default=0)
     parser.add_argument("--json-out", default="")
     parser.add_argument("--markdown-out", default="")
-    parser.add_argument("--raw-transcript-out", default="")
+    parser.add_argument(
+        "--raw-transcript-out", default="",
+        help=(
+            "Stream the complete raw transcript to this file during the run, "
+            f"up to {MAX_TRANSCRIPT_BYTES // 2**30} GiB; memory then keeps at "
+            f"most {MAX_TRANSCRIPT_MEMORY_BYTES // 2**20} MiB plus distinct "
+            "identity lines. Without it the whole transcript stays in memory "
+            f"and the run fails at {MAX_TRANSCRIPT_MEMORY_BYTES // 2**20} MiB, "
+            "about 4 h of sensor soak at the default cadence; use it for long soaks"
+        ),
+    )
     parser.add_argument("--quiet", action="store_true")
     parser.add_argument("--require-run", action="store_true", help="Exit nonzero when result is NOT_RUN")
     args = parser.parse_args(argv)
