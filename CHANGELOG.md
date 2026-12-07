@@ -59,6 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   coil on CH1 scanned in sequence, external 24 MHz clock. Its drive code and
   sensor bounds are free-air bench values. Example-only.
 
+- Opt-in settings for running the native ESP-IDF example on a native-USB
+  ESP32-S3 fixture: `sdkconfig.defaults.usb_serial_jtag` selects the USB
+  Serial/JTAG console (the example then installs its driver, which `select()`
+  input needs), and `sdkconfig.defaults.likal_head` selects a new menuconfig
+  profile with the Arduino `esp32s3_likal_head` values. The default build is
+  unchanged.
+
 ### Fixed
 
 - Allow application-owned INTB handling without a driver GPIO observer, and
@@ -155,6 +162,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Hardware evidence under `docs/reports/` is now short Markdown reports only.
+  The 2026-08-04 raw transcripts and runner JSON were replaced by reports
+  that keep their facts, byte counts and SHA-256 and name the commit from
+  which the raw files can be recovered. New reports cover the 2026-12-04 and
+  2026-12-05 ESP32-S3 + LDC1612 runs, including the 12-hour soak, and
+  `docs/HIL_VALIDATION.md` describes the current evidence per fixture.
 - Unified author, copyright and contact metadata: THYMOS Solution s.r.o., Jan Havelka, info@thymos.cz.
 
 ## [3.2.0] - 2026-09-09

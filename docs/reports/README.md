@@ -1,49 +1,62 @@
-# Retained HIL evidence
+# HIL evidence reports
 
-This directory contains the minimum reviewed hardware evidence needed to support
-the library's current validation statements. It is not a release certificate;
-the remaining hardware gates are listed in
-[Validation status](../VALIDATION_STATUS.md).
+Short reports of the hardware runs that the current validation statements rely
+on. Each report names the firmware-reported commit and source status, the
+platform, the fixture, the runner options, the command, cycle and transfer
+counts, every failure, the verdict, and what the run does and does not show.
+The procedure and the coverage matrix are in
+[HIL validation](../HIL_VALIDATION.md). None of these reports is a release
+certificate.
 
-## Fixture and scope
+Raw runner JSON and serial transcripts are not kept in the tree. Each report
+gives their file names, sizes and SHA-256 digests and where they are: in Git
+history for the 2026-08-04 runs, on the bench host for later runs.
 
-The retained runs used an ESP32-S2 on COM8, an LDC1614 at `0x2A`, pioarduino
-`55.03.311` / ESP-IDF 5.5.5, 400 kHz owner I2C at startup, and no LC sensor.
-The rate leaves 400 kHz only inside the non-reset exhaustive matrix's bounded
-100/400 kHz switch-and-restore stress, which ends back at 400 kHz. They support
-identity, register/configuration, cooperative lifecycle, and no-reset transport
-claims only. They do not validate sensor physics, `0x2B`, LDC1612, INTB, SD,
-drive-current tuning, or an ESP32-S3 product bus owner. The `operator` field in
-these artifacts records the agent session that drove
-`tools/ldc1614_hil_runner.py` on that fixture, spelled `Codex` in three
-artifacts and `OpenAI Codex` in the other three, rather than a human name.
+## Fixtures
 
-Each JSON `operator` field records the tooling session that drove
-`tools/ldc1614_hil_runner.py`. It is not a record of the person who physically
-handled the fixture and performed the manual rail cycles; a run used as release
-acceptance should also name that person.
+| ID | Board | Device and sensors | Bus and stack |
+| --- | --- | --- | --- |
+| F1 | ESP32-S2 on COM8 | LDC1614 at `0x2A`, no coils or sensors | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5 |
+| F2 | ESP32-S3 (QFN56 rev v0.2), two boards of the same design on COM18 and COM3 | Likal_coils head: LDC1612 at `0x2A`, CH0 main coil, CH1 reference coil (16+16-turn 12 mm PCB coils, 300 pF C0G tanks), external 24 MHz oscillator on CLKIN, coils in free air; INTB and SD not used | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example environment `esp32s3_likal_head` on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5 |
 
-## Canonical artifacts
+F2 runs the compiled `esp32s3_likal_head` profile: CH0/CH1 sequential, RCOUNT
+6000, SETTLECOUNT 150, dividers 1, drive code 20, sensor bounds 1.5-5.5 MHz.
+Both fixtures use the shared ESP-IDF new-master example transport. No native
+ESP-IDF example run has a report yet.
 
-| Artifact | Status | Retained observation |
-| --- | --- | --- |
-| [`comprehensive-no-sensor-5e3199e.json`](20260804/comprehensive-no-sensor-5e3199e.json) | `FAIL` | Clean firmware completed discovery, initialization, apply, and wake. The confirmed software-reset write was followed by a failed MANUFACTURER_ID combined read (`code=14`, raw detail `259`) with partial-write/dirty-state provenance. |
-| [`nonreset-exhaustive-e4d0436.json`](20260804/nonreset-exhaustive-e4d0436.json) | `FAIL` | Clean replacement firmware was flashed while the LDC remained powered. Its first combined read failed before matrix traffic; a true rail cycle restored reads. This bounds the transition to the upload/reboot interval without assigning an electrical cause. |
-| [`transient-direct-identity-discriminator.json`](20260804/transient-direct-identity-discriminator.json) | Diagnostic `FAIL` | Temporary direct open-drain instrumentation observed idle-high lines and ACKs for the write address and register pointer, followed by NACK on the repeated-start read address. The dirty diagnostic lacks release identity and is not acceptance evidence. |
-| [`cold-start-direct-discriminator.json`](20260804/cold-start-direct-discriminator.json) | Diagnostic `FAIL` | After both rails were removed for ten seconds, corrected instrumentation received every ACK and read MANUFACTURER_ID `0x5449`. The dirty diagnostic intentionally remains non-acceptance evidence. |
-| [`nonreset-exhaustive-post-rail-v2-e4d0436.json`](20260804/nonreset-exhaustive-post-rail-v2-e4d0436.json) | `PASS` | Clean firmware passed 187/187 non-reset commands after a rail cycle, including replay/readback, four-channel profile boundaries, invalid-input fences, acquisition/mixed/identity stress, and alternating 100/400 kHz re-admission. |
-| [`one-hour-nonreset-e4d0436.json`](20260804/one-hour-nonreset-e4d0436.json) | `PASS` | Clean firmware completed 3,600.0 seconds, 2,926 controller-reconstruction/re-admission cycles, and 32,186 commands with zero failures, unknowns, or resets and 32 ms worst command latency. |
+## Reports
 
-Every JSON file is paired with the same-basename `.serial.txt` capture. The
-compact JSON stores parsed command results plus the raw filename, byte count,
-and SHA-256 digest instead of embedding a second copy of the complete
-transcript. `python tools/check_repository_hygiene.py` verifies every pair.
+| Date | Fixture | Firmware | Run | Verdict |
+| --- | --- | --- | --- | --- |
+| 2026-08-04 | F1 | `4efeb5e` dirty instrumentation | [Direct identity read in the failed-read state](20260804/transient-direct-identity-discriminator.md) | Diagnostic `FAIL` |
+| 2026-08-04 | F1 | `4efeb5e` dirty instrumentation | [Direct identity read after a rail cycle](20260804/cold-start-direct-discriminator.md) | Diagnostic `FAIL`, reads `0x5449` |
+| 2026-08-04 | F1 | `5e3199e` clean | [Default no-sensor matrix, RESET_DEV failure](20260804/comprehensive-no-sensor-5e3199e.md) | `FAIL` at `resetreapply` |
+| 2026-08-04 | F1 | `e4d0436` clean | [Non-reset matrix after an MCU-only upload](20260804/nonreset-exhaustive-e4d0436.md) | `FAIL` at `discover` |
+| 2026-08-04 | F1 | `e4d0436` clean | [Non-reset no-sensor matrix](20260804/nonreset-exhaustive-post-rail-v2-e4d0436.md) | `PASS` 187/187 |
+| 2026-08-04 | F1 | `e4d0436` clean | [One-hour non-reset no-sensor soak](20260804/one-hour-nonreset-e4d0436.md) | `PASS`, 2,926 cycles |
+| 2026-12-04 | F2, COM18 | `96399d8` clean | [Sensor HIL gate at 400 kHz](20261204/sensor-hil-96399d8-com18.md) | `PASS` 82/82 |
+| 2026-12-05 | F2, COM3 | `3623061`, `c52444c` clean | [Post-wake freshness bench](20261205/wake-freshness-bench-com3.md) | Bench record |
+| 2026-12-05 | F2, COM3 | `3623061`, `c52444c` clean | [Boot `init` with and without a console host](20261205/boot-console-bench-com3.md) | Bench record |
+| 2026-12-05 | F2, COM3 | `c52444c` clean | [Sensor HIL gate](20261205/sensor-hil-c52444c-com3.md) | `PASS` 82/82 |
+| 2026-12-05 | F2, COM3 | `776a20c` clean | [First 12-hour soak attempt](20261205/sensor-soak-aborted-776a20c-com3.md) | `FAIL`: runner transcript limit after about 4 h, no device failure |
+| 2026-12-05 to 06 | F2, COM3 | `776a20c` clean | [Sensor gate and 12-hour soak](20261205/sensor-soak-12h-776a20c-com3.md) | `PASS` 84/84, 10,346 cycles |
 
-## Retention policy
+`776a20c` is the most recent firmware with hardware evidence; changes after it
+up to `695b572` touch documentation only. The F1 runs used library 3.1.0 and
+do not describe current driver behavior.
 
-Superseded parser experiments, repeated failed recovery attempts, generated
-Markdown reports, and earlier v2/v3 debug bundles are intentionally absent from
-the current tree. Git history through commit `d3b434a` retains them if a future
-investigation needs the chronology. New evidence belongs here only when it has
-an exact fixture description, firmware-reported Git identity/status, structured
-result, raw capture, and a current claim that depends on it.
+## Retention
+
+- Commit only the short Markdown report. Keep the runner JSON, raw transcript
+  and any `--markdown-out` rendering with the release artifacts or the bench
+  archive, and record their names, sizes and SHA-256 digests in the report.
+- The 2026-08-04 JSON and transcripts were removed after `695b572`; recover
+  them with `git show 695b572:docs/reports/20260804/<name>.json` and
+  `<name>.serial.txt`. Earlier superseded bundles, parser experiments and
+  generated reports are in history through `d3b434a`.
+- The `operator` field records the tooling session that drove the runner
+  (`Codex`, `OpenAI Codex`, `unattended bench session`), not the person who
+  handled the fixture. A run used for release acceptance must also name that
+  person.
+- Add a report only for a run that a current statement depends on, with an
+  exact fixture description and the firmware-reported Git identity and status.

@@ -1,13 +1,35 @@
 # LDC161x Hardware-in-the-Loop Validation
 
 This document defines the HIL procedure and evidence expected before release or
-field-readiness claims. Reviewed repository evidence is indexed under
-[`docs/reports/`](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
+field-readiness claims. Short reports of the reviewed runs are indexed under
+[`docs/reports/`](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md);
+the raw runner JSON and transcripts are kept outside the repository tree.
 
-The current library revision has **not been HIL tested** on a sensor-equipped
-board. Historical no-sensor transcripts below cover only their named fixture
-and firmware revision. They do not qualify another PCB, its LC sensors, or
+## Current hardware evidence
+
+Two fixtures have reports. Each result covers only its own fixture, firmware
+revision and command set. It does not qualify another PCB, its LC sensors, or
 later code changes. Host parser tests and dry runs exercise tooling only.
+
+| Fixture | Hardware | Firmware and runs | Result |
+| --- | --- | --- | --- |
+| F2, sensor | ESP32-S3 with a Likal_coils head: LDC1612 at `0x2A`, CH0 main coil, CH1 reference coil, 24 MHz CLKIN, coils in free air, INTB and SD not used. Two boards of the same design, on COM18 and COM3 | Arduino example environment `esp32s3_likal_head`, library 4.0.0, 400 kHz: `96399d8` on COM18; `c52444c` and `776a20c` on COM3 | Sensor gate `PASS` 82/82, 82/82 and 84/84. 12-hour CH0 sensor soak `PASS` on `776a20c` |
+| F1, no sensor | ESP32-S2 on COM8, LDC1614 at `0x2A`, no coils | Arduino example, library 3.1.0, 400 kHz: `5e3199e`, `e4d0436` | Non-reset matrix `PASS` 187/187 and one-hour non-reset soak `PASS` on `e4d0436`. RESET_DEV failed on `5e3199e` |
+
+All runs used the Arduino example on pioarduino 55.03.311 (arduino-esp32
+3.3.11, ESP-IDF v5.5.5) with the shared ESP-IDF new-master example transport.
+`776a20c` is the latest firmware with hardware evidence; changes after it up to
+`695b572` touch documentation only. No native ESP-IDF example run, no LDC1614
+with sensors, no `0x2B` strap, and no INTB or SD wiring has a report. The
+Validation Matrix below gives the result for each test.
+
+Open observation: on `c52444c` and `776a20c`, the first sample after each
+mode-matrix wake read DATA_LSB `0x0000` (CH0 about 4.7 kHz low, CH1 about
+2.0 kHz low). It stayed inside the configured 1.5-5.5 MHz bounds and was
+accepted as fresh and valid. The `96399d8` run, which predates the pre-wake
+flag drain, does not show it. The cause is not established.
+
+## Runner usage
 
 Use Python 3.11 with the `pyserial` version pinned in `requirements-dev.txt`.
 On Windows, install that serial dependency into the runner's Python environment
@@ -98,13 +120,16 @@ the open reset-adjacent failure, use `--skip-default-commands`, supply an
 explicit non-reset base sequence, and opt in with `--allow-reduced-soak-gate`;
 label the artifact `custom_reduced`. An unconfirmed `resetreapply` may appear
 only as an invalid-input test that proves zero-I2C rejection. Never describe a
-reduced non-reset soak as RESET_DEV qualification. The retained one-hour
-artifact `docs/reports/20260804/one-hour-nonreset-e4d0436.json` is exactly that
-reduced variant: `--skip-default-commands --allow-reduced-soak-gate` with the
-base sequence `version`, `cfg`, `discover`, `busrecover confirm`, `state`,
-`init`, `wake`, `probe`, `drv`, `wake`, `drv`. No retained artifact records a
-passing complete default gate; `comprehensive-no-sensor-5e3199e.json` is the
-only default-scope run kept, and it stops at its confirmed `resetreapply`.
+reduced non-reset soak as RESET_DEV qualification. The one-hour F1 run in
+`docs/reports/20260804/one-hour-nonreset-e4d0436.md` is exactly that reduced
+variant: `--skip-default-commands --allow-reduced-soak-gate` with the base
+sequence `version`, `cfg`, `discover`, `busrecover confirm`, `state`, `init`,
+`wake`, `probe`, `drv`, `wake`, `drv`. No reported no-sensor run passed the
+complete default no-sensor gate; `comprehensive-no-sensor-5e3199e.md` reports
+the only default-scope no-sensor run, which stops at its confirmed
+`resetreapply`. The F2 sensor soak in
+`docs/reports/20261205/sensor-soak-12h-776a20c-com3.md` ran after the complete
+default sensor gate.
 
 The runner first requires every base-matrix command and firmware identity check
 to pass. It will not spend an hour soaking an ambiguous candidate. The fixed
@@ -248,8 +273,8 @@ the LDC161x ownership contract:
    text. Repeated stress output may be condensed when metadata, command counts,
    per-base-command outcomes, firmware/device identity, and every non-pass
    detail remain available. `--markdown-out` is an optional review rendering;
-   do not commit it beside the canonical JSON when it only duplicates the same
-   transcript and results.
+   keep it with the JSON outside the repository and commit only the short
+   report described under Evidence Rules.
 
 Preview the exact matrix with the same options plus `--dry-run` before opening
 serial. `--command-timeout-s` is the host wait for a complete command response,
@@ -268,19 +293,19 @@ Run these only when hardware and operator setup explicitly support them:
 - `--include-stress` runs the bounded cooperative `stress`, confirmed
   `stress_mix`, protocol-complete `stress_id`, and short CLI `soak` sessions
   for either firmware profile; `--stress-count` sets the iteration count
-  (default 10; the retained 187-command artifact used 100). A no-sensor run
-  proves protocol/transport stability only.
+  (default 10; the 187-command F1 run used 100, the F2 sensor gates 10). A
+  no-sensor run proves protocol/transport stability only.
 - `--include-reset-stress` appends the confirmed bounded `stress_reset`
   session: repeated reset-and-reapply jobs, each writing `RESET_DEV` and
-  replaying the complete profile. It is accepted on the no-sensor fixture but
-  drives the software-reset path the Validation Matrix still records as
-  negative, so run it only while that gate is being qualified; no retained
-  artifact contains a completed `stress_reset` session.
+  replaying the complete profile. It is accepted on sensor and no-sensor
+  fixtures. Each F2 sensor gate completed it 10/10 (`96399d8`, `c52444c`,
+  `776a20c`). The F1 no-sensor fixture failed the first read after RESET_DEV
+  on `5e3199e` and has not run this session since.
 - `--include-busfreq-stress` appends the confirmed bounded `stress_busfreq`
   session: repeated owner 100/400 kHz switch and restore, applied-state
-  invalidation, and full re-initialization on the no-sensor fixture. It
-  produced the 100/400 kHz re-admission result recorded in
-  `docs/reports/20260804/nonreset-exhaustive-post-rail-v2-e4d0436.json`.
+  invalidation, and full re-initialization. It passed 100/100 on F1
+  (`docs/reports/20260804/nonreset-exhaustive-post-rail-v2-e4d0436.md`) and
+  10/10 in each F2 sensor gate.
 - `--include-config-matrix` exercises every safe cache-only setting family,
   legal enum values and per-physical-channel numeric boundaries. It never
   commits the staged profile; it finishes with profile reset, validation,
@@ -319,12 +344,19 @@ Run these only when hardware and operator setup explicitly support them:
   shared-bus, and production-cadence qualification. The first failed/ambiguous
   command or firmware restart stops the soak, records an incomplete cycle,
   and fails acceptance; no partial cycle counts as complete.
-  The runner keeps at most 128 MiB of raw transcript (`MAX_TRANSCRIPT_BYTES`).
-  Reaching it aborts the run as FAIL without a soak summary. A sensor cycle
-  with `--soak-sample-count 10` writes about 11 KB, so with
-  `--soak-cycle-delay-s 1` the limit is reached after about 4 hours (measured
-  on ESP32-S3 with an LDC1612, 2026-12-05). For a 12-hour soak use
-  `--soak-cycle-delay-s 4` or fewer samples per cycle.
+  With `--raw-transcript-out` the runner streams the transcript to that file
+  and stops at 2 GiB (`MAX_TRANSCRIPT_BYTES`). A sensor cycle with
+  `--soak-sample-count 10` writes about 11 KB, about 9.2 kB/s with
+  `--soak-cycle-delay-s 1` (measured on ESP32-S3 with an LDC1612,
+  2026-12-05), so a 24-hour soak writes about 0.8 GB. Host memory keeps at
+  most 128 MiB of the transcript for classification
+  (`MAX_TRANSCRIPT_MEMORY_BYTES`) and after that only distinct identity and
+  binding lines. The JSON references the raw file by size and SHA-256, and
+  Markdown embeds a transcript only up to 1 MiB. Without
+  `--raw-transcript-out` the whole transcript stays in memory and the run
+  stops at 128 MiB, about 4 hours of that soak. Reaching a limit fails the
+  run; the soak summary still records the complete cycles, commands,
+  failures, and elapsed time.
 - Drive-current/coil tuning with oscilloscope or an application-specific
   amplitude procedure.
 
@@ -389,47 +421,53 @@ not exercise those timing boundaries.
 
 | Test | Safe default? | Requires hardware/operator? | Current evidence | Needed evidence |
 | --- | --- | --- | --- | --- |
-| Probe/device ID | Yes | LDC1612/LDC1614 board | Clean `e4d0436` passed exact identity in the 187-command matrix and every one of 2,926 soak cycles | Repeat on each sensor-equipped production fixture |
-| Address `0x2A` | Yes | ADDR strapped low | Clean `e4d0436` exhaustive matrix and soak confirm the chip at `0x2A` | Repeat on each production board |
-| Address `0x2B` | No | ADDR strapped high or selectable | Not run | Opt-in probe/read logs at `0x2B` |
-| LDC1612 channel bounds | Yes if LDC1612 present | LDC1612 hardware | Native tests only | HIL showing channels 0/1 valid and 2/3 rejected |
-| LDC1614 channel config 0..3 | Yes | LDC1614 hardware | Clean `e4d0436` passed complete replay/readback and every cache-only four-channel configuration boundary | Repeat with the production sensor profile |
-| LDC1614 sensor reads 0..3 | Yes if channels populated | LDC1614 hardware/sensors | Not run, no sensor attached | Safe reads for channels 0..3 |
-| Safe raw read per enabled channel | Yes | Sensors connected | Not run | Raw/read transcript with DATA error flags checked |
-| Config readback | Yes | Hardware | Clean `e4d0436` exhaustive matrix passed complete replay, dump, and verification | Repeat cleanly with the production profile |
-| Reset/reapply and owner recovery | Yes | Hardware | RESET_DEV remains negative: clean `5e3199e` wrote reset then failed the next ID read. No-reset owner recovery is positive: clean `e4d0436` passed 2,926 controller reconstruction/full-init cycles | Qualify RESET_DEV separately if exposed; repeat owner recovery with the product backend and shared peer |
-| MCU-only reset with LDC energized | No | Hardware/analyzer | A clean `e4d0436` upload/reboot interval changed a previously readable target into the persistent failed-read state; a rail cycle restored it | Capture SDA/SCL/VDD/SD/ADDR across first recurrence and qualify defined-SD startup |
-| Deadline/cancel/result identity | Yes | Hardware | Native tests only | Correlated operation IDs and bus-silent deadline/cancel trace |
-| INTB behavior | No | INTB wired/observable | Not run | Active-low push-pull behavior logs or analyzer capture |
-| SD shutdown/wake | No | SD wired/controlled | Not run | Shutdown/wake transcript and current/identity behavior |
-| Induced address NACK | No | Operator/fault fixture | Clean `e4d0436` repeatedly tolerated protocol-complete `0x2B` NACK during discovery and re-admitted `0x2A`. A shared peer at `0x3C` appears only in superseded bundles retained in Git history through `d3b434a`, not in the current evidence set. | Repeat with controlled phase injection and prove the production shared peer remains usable |
+| Probe/device ID | Yes | LDC1612/LDC1614 board | F2 (LDC1612): MANUFACTURER_ID `0x5449` and DEVICE_ID `0x3055` in all three sensor gates and in every one of the 10,346 soak cycles on `776a20c`. F1 (LDC1614, `e4d0436`): exact identity in the 187-command matrix and every one of 2,926 soak cycles. Both variants report DEVICE_ID `0x3055` | Repeat on each production fixture and release firmware |
+| Address `0x2A` | Yes | ADDR strapped low | F2 boards on COM18 and COM3 and the F1 board, all strapped to `0x2A` | Repeat on each production board |
+| Address `0x2B` | No | ADDR strapped high or selectable | Not run. Discovery on F1 and F2 saw only the expected NACK at the unpopulated `0x2B` | Opt-in probe/read logs with a device strapped to `0x2B` |
+| LDC1612 channel bounds | Yes if LDC1612 present | LDC1612 hardware | F2: channels 0 and 1 applied, read back and sampled in single and sequential modes in all three sensor gates (`--channel-count 2`). Rejection of channels 2/3 on LDC1612 hardware: not run; native tests only | HIL rejection of channels 2/3 on an LDC1612 build; the built-in invalid-input set checks only channel 4 |
+| LDC1614 channel config 0..3 | Yes | LDC1614 hardware | F1 only (no sensor, library 3.1.0, `e4d0436`): complete replay/readback and the cache-only limits of all four channels | Repeat with the production sensor profile on current firmware |
+| LDC1614 sensor reads 0..3 | Yes if channels populated | LDC1614 hardware/sensors | Not run: no LDC1614 sensor fixture | Mode matrix with fresh, valid, in-bounds samples on channels 0..3 |
+| Safe raw read per enabled channel | Yes | Sensors connected | F2 (LDC1612): fresh, valid, error-free, in-bounds CH0 and CH1 samples in each mode of all three sensor gates; coherent MSB/LSB with STATUS before and after in the `c52444c` wake bench. See the open DATA_LSB `0x0000` observation above | LDC1614 channels 2-3 and production coils; explain the post-wake DATA_LSB `0x0000` sample |
+| Config readback | Yes | Hardware | F2: `verify` 13/13 registers after every apply in all three sensor gates and in all 10,346 soak cycles on `776a20c`. F1 (`e4d0436`): complete replay, dump, and verification | Repeat with the production profile |
+| Reset/reapply and owner recovery | Yes | Hardware | RESET_DEV: F2 passed `stress_reset` 10/10 (RESET_DEV plus full replay) on `96399d8`, `c52444c` and `776a20c`. F1 (LDC1614, no sensor) failed the MANUFACTURER_ID read right after RESET_DEV on `5e3199e` (code 14, raw detail 259) and has not been re-run. Owner recovery (`busrecover`): F1 passed 2,926 controller reconstruction and full-init cycles on `e4d0436`; not run on F2 | Re-run RESET_DEV on an LDC1614 and explain the F1 failure; at least 100 reset/reapply cycles per fixture; owner recovery with the product backend and a shared peer |
+| MCU-only reset with LDC energized | No | Hardware/analyzer | F1 (`e4d0436`): after an ESP32-S2 upload/reboot with the LDC powered, the LDC refused combined reads until a rail cycle. F2: after each ESP32-S3 chip or watchdog reset in the reports, boot `init` completed identity and replay, except two `3623061` boots that timed out because the USB console blocked. Rail and bus lines were not captured on either fixture | Capture SDA/SCL/VDD/SD/ADDR across a recurrence on each product and qualify defined-SD startup |
+| Deadline/cancel/result identity | Yes | Hardware | The runner matched scheduled and terminal records, with session and operation IDs, for every asynchronous command that passed on F1 and F2; idle `cancel` passed on F1 (`e4d0436`). One real deadline expiry on F2 (`3623061`, console-blocked boot `init`): `TIMED_OUT` after 1 of 15 transfers, applied state `UNKNOWN`. Active cancellation and bus silence after expiry were not captured | Interactive timing fixture with an SDA/SCL capture of active cancel and deadline expiry |
+| INTB behavior | No | INTB wired/observable | Not run: INTB is not connected on F2 and was not observed on F1 | Active-low push-pull behavior logs or analyzer capture |
+| SD shutdown/wake | No | SD wired/controlled | Not run: SD is held low on F2 | Shutdown/wake transcript and current/identity behavior |
+| Induced address NACK | No | Operator/fault fixture | Every `discover` on F1 (`e4d0436`) and F2 received the protocol-complete NACK at the unpopulated `0x2B`, then identified `0x2A` in the same session, and later commands passed. A shared peer at `0x3C` appears only in superseded bundles in Git history through `d3b434a`. No phase-controlled injection | Repeat with controlled phase injection and prove the production shared peer remains usable |
 | Unplug/replug | No | Operator/fault fixture | Not run | Failure, recovery, and post-recovery read logs |
 | Stuck bus | No | Test fixture | Not run | Bounded timeout/recovery logs |
-| Bounded soak | No | Stable fixture | Clean `e4d0436` completed 3,600.0 seconds: 2,926 no-reset reconstruction/re-admission cycles, 32,186 commands, zero failures/unknowns/resets, 32 ms worst latency | Repeat at production sensor cadence on the exact application-owned ESP32 backend; qualify RESET_DEV separately if exposed |
-| Drive-current tuning | No | Sensor/oscilloscope/procedure | Not run | IDRIVE setting, amplitude evidence, application calibration notes |
+| Bounded soak | No | Stable fixture | F2 (`776a20c`, COM3): 12-hour sensor soak `PASS`, 10,346 cycles, 51,730 commands, 103,460 accepted CH0 samples, 10,346 register verifies, 2,849,714 I2C transfers, 0 failures, 0 resets, 0.11 s worst latency. An earlier attempt stopped at that runner revision's 128 MiB in-memory transcript limit after about 4 hours with no device failure. F1 (`e4d0436`): one-hour no-sensor non-reset soak, 2,926 cycles, 32,186 commands, 0 failures, 32 ms worst latency | Production cadence and channel mask on the exact application-owned backend with shared peers; CH1/sequential cadence; LDC1614 |
+| Drive-current tuning | No | Sensor/oscilloscope/procedure | Not run. The F2 drive code 20 comes from a bench STATUS amplitude sweep with no report or amplitude measurement | IDRIVE setting, amplitude evidence, application calibration notes |
 
 ## Evidence Rules
 
-- Retain the JSON result and raw transcript with the release artifacts. Do not
-  create pass artifacts by hand. Keep the transcript in the raw file only and
-  bind it to compact JSON with its filename, byte count, and SHA-256 digest.
-  Preserve counts, base-command outcomes, and every non-pass detail.
+- Retain the JSON result and raw transcript with the release artifacts or the
+  bench archive, not in the repository tree. Do not create pass artifacts by
+  hand. Keep the transcript in the raw file only and bind it to compact JSON
+  with its filename, byte count, and SHA-256 digest. Preserve counts,
+  base-command outcomes, and every non-pass detail.
+- For each run that a current statement depends on, commit a short Markdown
+  report under `docs/reports/` and index it in `docs/reports/README.md`. Give
+  the fixture, firmware-reported commit and status, platform, runner options,
+  command/cycle/transfer counts, failures, verdict, what the run does and does
+  not show, and the raw files' names, sizes, SHA-256 digests and location.
 - At least one raw serial transcript or logic-analyzer trace must be retained
   for production acceptance of the exact board, sensor, wiring, configuration,
-  and release revision. Positive committed no-sensor evidence exists for clean
-  `e4d0436`, but no positive sensor-equipped artifact exists for the exact
-  `v3.2.0` release commit.
-- Standalone `*.log` files are ignored as temporary output. Use a nonignored
-  extension such as `.serial.txt` for a reviewed repository capture; release-only
-  captures may instead remain attached to the release.
+  and release revision. Sensor-equipped runs exist only for unreleased 4.0.0
+  firmware on F2 (`96399d8`, `c52444c`, `776a20c`); none exists for the
+  published `v3.2.0` commit.
+- Standalone `*.log` files are ignored as temporary output. Name a reviewed raw
+  capture `.serial.txt` and keep it with the release or bench archive.
 - Dry-run, no-port, `NOT_RUN`, and empty-payload outputs are temporary review
   aids, not HIL evidence. Do not commit them unless a maintainer explicitly
   requires one for an active audit.
 - Hardware logs must name the board, sensor/coil, address strap, channel count,
   firmware profile, firmware-reported Git commit/status, host checkout, and
   operator.
-- Run `python tools/check_repository_hygiene.py` before committing evidence; it
-  verifies that each structured artifact references one tracked raw transcript
-  with matching size and SHA-256.
+- Run `python tools/check_repository_hygiene.py` before committing a report; it
+  checks every local link in the reports and, if a runner JSON file is placed
+  under `docs/reports/`, that it references one tracked raw transcript with
+  matching size and SHA-256.
 - Simulation, native tests, and PlatformIO/CI builds are useful software
   evidence, but they are not hardware validation.
