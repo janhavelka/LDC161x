@@ -61,8 +61,9 @@ Each value targets ~1.65 V oscillation amplitude for the given Rp. If Rp falls b
 - **Minimum:** Application-dependent; below ~few hundred mV, SNR degrades significantly; at near-zero target range oscillations may stop entirely (output = 0)
 
 ## Relevance to LDC1614 Implementation
-This is essential for LDC1614 driver initialization. The driver must:
-1. Implement the auto-calibration sequence during startup (or use a known Rp to set CHx_IDRIVE from the lookup table)
-2. Write the correct value to DRIVE_CURRENT_CHx registers (0x1E–0x21) for each active channel
-3. Set RP_OVERRIDE_EN = 1 for stable operation
+This is essential for LDC1614 initialization. This library does not run the
+auto-calibration sequence itself; the application uses it to choose the profile:
+1. Run the auto-calibration sequence during commissioning (`rpOverrideEnabled = false`, apply, `startWake()`, one measurement, then `readInitDriveCurrent()`), or use a known Rp to set CHx_IDRIVE from the lookup table
+2. Put the chosen code in `ChannelConfig::driveCurrentCode`; replay writes DRIVE_CURRENT_CHx (0x1E–0x21) for every physical channel
+3. Set RP_OVERRIDE_EN = 1 (`rpOverrideEnabled = true`) for stable operation
 4. Ensure sensor oscillation amplitude stays below 1.8 V across the full target range to prevent ESD clamping artifacts

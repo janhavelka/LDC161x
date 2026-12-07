@@ -5,6 +5,17 @@ at the end of this document supersedes the interpretation of F11: encodings
 0/1 exist, but Table 43 requires SETTLECOUNT greater than 3 for any selected
 operating channel, including single-channel mode.
 
+The unreleased 4.0.0 changes listed in `CHANGELOG.md` supersede further
+statements below. A STATUS read does not clear `UNREADCONVx` (datasheet p. 47
+and bench), so the SNOA959 premise of the 2026-10-03 "Destructive readiness"
+finding no longer describes the device model; readiness still comes from the
+acquisition's own STATUS snapshot. Sleep does not clear `UNREADCONVx` either
+(F26), and `wake()` (F12) is now the `startWake()` job, which clears the stale
+flags with one `DATAx_MSB` read per physical channel before its CONFIG write.
+The sample-rate session and the HIL runner no longer reject a pending newer
+conversion (F02), and the overrun names are now `newerConversionPending` and
+`NEWER_CONVERSION_PENDING`.
+
 ## Scope and method
 
 This report dispositions every F01-F34 candidate from the one-time audit of
@@ -163,7 +174,7 @@ adding duplicate register setters or framework ownership to the core.
 | All ERROR_CONFIG routes | `ErrorReporting`, `encodeErrorReporting`, pre/post STATUS and DATA quality. STATUS attributes one latched error channel; zero-count has no DATA error bit. |
 | Readiness and INTB | `readDataReady`, `readIntb`, optional injected GPIO observer. Public calls remain serialized outside the ISR. |
 | Coherent 28-bit acquisition | `startAcquire`, MSB-before-LSB pairs, fixed-size atomic result publication, freshness/error/pending-conversion evidence. No FIFO or simultaneous-sampling capability is implied. |
-| Sleep, wake, reset and shutdown | `sleep`, `wake`, `startResetAndReapply`; SD is application-owned and must invalidate state before reinitialization. |
+| Sleep, wake, reset and shutdown | `sleep`, `startWake` (formerly `wake`), `startResetAndReapply`; SD is application-owned and must invalidate state before reinitialization. |
 | Advanced register diagnostics | Variant-aware `readRegister16` and `writeRegister16`; raw mutation invalidates applied trust. |
 
 ### Findings and corrections

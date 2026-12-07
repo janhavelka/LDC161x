@@ -7,7 +7,8 @@ hardware validation.
 ## Release state
 
 `library.json` is the version source of truth. The latest published release is
-`3.2.0`, the annotated tag `v3.2.0` on commit `eacd0ae`. Current `main` stages version `4.0.0` for the family API rename
+`3.2.0`, the annotated tag `v3.2.0` on commit `eacd0ae`. Current `main` stages version `4.0.0` for the family API rename,
+the poll-driven `startWake()` job, and the renamed pending-conversion evidence,
 and includes the fixes listed under `Unreleased` in `CHANGELOG.md`.
 The historical annotated tag `v3.1.0` remains at
 the pre-audit commit `9a86034`. For the next publication, confirm the staged version via
@@ -16,12 +17,17 @@ passes the required software checks and CI; `docs/RELEASING.md` holds the
 procedure. Never move or reinterpret an existing tag.
 
 No retained run qualifies the exact release commit on a sensor-equipped target.
-The strongest current hardware evidence used clean firmware commit `e4d0436` on
-an ESP32-S2/LDC1614 no-sensor fixture. Later repository changes include
+The strongest retained hardware evidence used clean firmware commit `e4d0436`
+on an ESP32-S2/LDC1614 no-sensor fixture. Later repository changes include
 behavior-changing fixes to clock validation and timing, identity trust,
-configuration replay, acquisition validity, and diagnostic outcomes. The
-retained run therefore does not validate current driver behavior; repeat HIL on
-the exact release firmware before making a current hardware claim.
+configuration replay, acquisition validity, wake, and diagnostic outcomes. The
+retained run therefore does not validate current driver behavior. Later bench
+runs on an ESP32-S3 with an LDC1612 sensor head, including the HIL gate and a
+12-hour sensor soak on clean `776a20c`, are recorded in the repository-only
+[promptset status table](https://github.com/janhavelka/LDC161x/blob/main/docs/prompts/README.md),
+but their artifacts are not retained in this repository and that firmware is
+not the release commit. Repeat HIL on the exact release firmware before making
+a current hardware claim.
 
 ## Required software checks
 

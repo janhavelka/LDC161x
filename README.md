@@ -1,7 +1,7 @@
 # LDC161x driver library
 
 Framework-neutral, fixed-memory LDC1612/LDC1614 28-bit inductance-to-digital
-converter driver for externally owned I2C buses. The v3 API is cooperative:
+converter driver for externally owned I2C buses. The API is cooperative:
 multi-register procedures execute only when the application calls `poll()` and
 never exceed its transfer budget.
 
@@ -11,7 +11,8 @@ required. The maintained Arduino and native ESP-IDF examples target ESP32-S2/S3
 and keep their framework dependencies outside the library.
 
 The latest published release is **3.2.0**. This branch stages **4.0.0** for
-the family API rename. See [Unreleased changes](CHANGELOG.md#unreleased). Deployment requires
+the family API rename, the poll-driven `startWake()` job, and the renamed
+pending-conversion evidence. See [Unreleased changes](CHANGELOG.md#unreleased). Deployment requires
 evidence for the exact board, address strap, reference clock, LC sensors,
 channel mapping, INTB/SD wiring, fault policy, calibration, cadence, and soak
 conditions. See the

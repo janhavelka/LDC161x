@@ -1,6 +1,6 @@
 # Arduino diagnostic bring-up CLI
 
-This PlatformIO/Arduino example demonstrates the v3 cooperative owner contract.
+This PlatformIO/Arduino example demonstrates the cooperative owner contract.
 It is diagnostic firmware, not a production bus manager or hardware-validation
 claim.
 

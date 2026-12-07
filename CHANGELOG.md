@@ -10,8 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking changes
 
 - Renamed the package, include directory, namespace and driver class from
-  `LDC1614` to `LDC161x`. Example build macros now use the `LDC161X_` prefix.
-  Select the exact chip with `DeviceVariant::LDC1612` or `DeviceVariant::LDC1614`.
+  `LDC1614` to `LDC161x`. The generated `Version.h` macros (for example
+  `LDC161X_VERSION_STRING`), the `LDC161X_REPRODUCIBLE_BUILD` build variable
+  and the example build macros now use the `LDC161X_` prefix instead of
+  `LDC1614_`. Select the exact chip with `DeviceVariant::LDC1612` or
+  `DeviceVariant::LDC1614`.
 - Replaced `wake()` with the poll-driven job
   `startWake(operationId, deadlineMs)` (`JobKind::WAKE`, new phase
   `JobPhase::DRAIN_STALE_DATA`). While the chip is still asleep it reads
@@ -47,9 +50,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requirements from the datasheet, new-master bus and device setup, the
   ESP32-S3 400 kHz timing correction with its bench evidence, local native
   builds, hardware bring-up, and how to diagnose speed-dependent failures.
-- Repository-only implementation promptsets in `docs/prompts/` for the open
-  wake-freshness, pending-conversion naming and boot-console findings. The
-  hygiene check allows that directory; `idf_component.yml` excludes it.
+- Repository-only implementation promptsets in `docs/prompts/` for the
+  wake-freshness, pending-conversion naming and boot-console findings, with
+  their resolution records. The hygiene check allows that directory;
+  `idf_component.yml` excludes it.
+- Opt-in `esp32s3_likal_head` PlatformIO environment for an ESP32-S3 with a
+  Likal_coils sensor head: LDC1612 at `0x2A`, main coil on CH0 and reference
+  coil on CH1 scanned in sequence, external 24 MHz clock. Its drive code and
+  sensor bounds are free-air bench values. Example-only.
 
 ### Fixed
 
@@ -103,7 +111,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from measurement quality, and current branch changes from the published
   release. Expand callback contracts, example build instructions, and HIL
   setup and failure handling.
-
 - Corrected post-release documentation state: added the missing `[3.2.0]`
   changelog link definition, moved the `[Unreleased]` comparison base to
   `v3.2.0`, and restated the release/HIL prose so it describes `3.2.0` as
@@ -120,8 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   STATUS read clears the latched error bits and `ERR_CHAN` and de-asserts INTB
   but does not clear `UNREADCONVx`, which a `DATAx_MSB` read clears. Sleep
   clears DATA, but the datasheet does not state that it clears `UNREADCONVx`,
-  so the first acquisition after wake can report stale unread evidence; allow
-  one full conversion frame after wake before trusting freshness. The
+  and on the LDC1612 bench it did not; `startWake()` now clears the stale
+  flags before waking (see the breaking change above). The
   `NEWER_CONVERSION_PENDING` flag does not detect an overwritten unread
   conversion.
 - The ESP32 example transport now works at 400 kHz on ESP32-S3. ESP-IDF's
@@ -130,7 +137,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A linker wrap of `_i2c_hal_set_bus_timing` raises the S3 hold to 500 ns and
   the low time to 1.35 us without changing the nominal SCL period; both example
   builds pass `-Wl,--wrap=_i2c_hal_set_bus_timing`. The `esp32s3_likal_head`
-  environment returns to the default 400 kHz.
+  environment uses the default 400 kHz.
 - Stop recompiling the framework on every PlatformIO build: `generate_version.py`
   also runs as a `post:` script and adds the build time and commit to project
   sources only.

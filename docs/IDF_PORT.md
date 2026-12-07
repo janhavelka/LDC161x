@@ -6,7 +6,7 @@ application owner task, fixed C input/output buffers, `esp_timer`, FreeRTOS task
 APIs, and native GPIO configuration. It contains no Arduino compatibility
 facade, `String`, `Serial`, `Wire`, or `TwoWire`.
 
-The example demonstrates the v3 boundary:
+The example demonstrates the cooperative owner boundary:
 
 - `Config` retains only non-owning I2C callbacks and optional bus-silent INTB
   observation;
@@ -114,8 +114,9 @@ the SCL wait-high phase, so the nominal clock period does not change.
   common `[env]` build flags. `examples/esp_idf/basic/main/CMakeLists.txt`
   adds it with `target_link_libraries(${COMPONENT_LIB} INTERFACE ...)`.
   Without the flag, or if ESP-IDF renames the function, the link fails.
-- The function has the same name and signature in ESP-IDF 5.5.5, 6.0.1 and
-  6.1. Recheck the wrapper whenever the pinned version changes.
+- The function has the same name and signature in ESP-IDF 5.5.5, 6.0.1,
+  6.0.2 (the version CI pins) and 6.1. Recheck the wrapper whenever the
+  pinned version changes.
 - To confirm the wrapper is in a firmware image, list its symbols:
   `xtensa-esp32s3-elf-nm firmware.elf | grep i2c_hal_set_bus_timing` must show
   `__wrap__i2c_hal_set_bus_timing`.

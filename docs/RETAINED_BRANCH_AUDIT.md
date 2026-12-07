@@ -51,7 +51,10 @@ The [historical report at its exact tip](https://github.com/janhavelka/LDC161x/b
 is the source of the IDs below. `git cherry` only detects patch equivalence;
 the following conclusions also inspect the current public API, state machine,
 test cases, examples, and maintained guides. Source line numbers refer to the
-reviewed main SHA, not the later documentation commit.
+reviewed main SHA, not the later documentation commit. File names are also
+those of that SHA: the later 4.0.0 rename moved `src/LDC1614.cpp`,
+`include/LDC1614/` and `Ldc1614IdfCli.h` to `src/LDC161x.cpp`,
+`include/LDC161x/` and `Ldc161xIdfCli.h`.
 
 ## Historical findings reconciled with current implementation
 

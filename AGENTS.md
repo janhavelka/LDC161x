@@ -179,7 +179,7 @@ struct Status {
 ## Cooperative External-Owner Architecture
 
 - `bind()` validates and retains transport/profile with zero I2C. A default `Config` is deliberately invalid.
-- Initialize, full apply, reset/reapply, and selected-channel acquisition use one active-job engine.
+- Initialize, full apply, reset/reapply, wake, and selected-channel acquisition use one active-job engine.
 - Each job has a nonzero caller operation ID, immutable absolute deadline, cache-only progress, and fixed maximum transfer count.
 - Deadline expiry and cancellation issue no new transport callback.
 - Terminal results retain operation identity and are consumed exactly once from a fixed-capacity store. A pending result is never overwritten.

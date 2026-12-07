@@ -19,9 +19,13 @@ git diff --check
 
 Choose the version under `AGENTS.md` and use
 `python scripts/generate_version.py bump patch`, `bump minor`, or `bump major`
-as appropriate. Confirm `library.json`, `idf_component.yml`, `Doxyfile`, and
+as appropriate, or `set X.Y.Z` for an explicit version. If `library.json`
+already carries the intended version because it was staged during the cycle,
+do not bump it again; run `python scripts/generate_version.py check` instead.
+Confirm `library.json`, `idf_component.yml`, `Doxyfile`, and
 `include/LDC161x/Version.h` all report the new version. Update the current
-version prose in `README.md` and `docs/VALIDATION_STATUS.md`, and promote the
+version prose in `README.md` and `docs/VALIDATION_STATUS.md`, review the
+supported-version table in `SECURITY.md` for a major release, and promote the
 completed `CHANGELOG.md` entries to a dated version section. Keep historical
 version/tag references intact and this procedure parameterised.
 

@@ -60,7 +60,7 @@ material are deliberately excluded from the public site.
 
 The repository-only [`reports/`](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md)
 archive retains only canonical structured HIL evidence and its SHA-256-bound raw
-serial captures. Open implementation work is kept as executable promptsets in
+serial captures. Implementation work is planned as executable promptsets in
 the repository-only [`prompts/`](https://github.com/janhavelka/LDC161x/blob/main/docs/prompts/README.md)
 directory, each with its status and resolution record. Superseded experiments,
 generated reports and consumer-specific ledgers remain available through Git
