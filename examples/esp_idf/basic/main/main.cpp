@@ -258,8 +258,20 @@ ldc161x_idf_cli::Ldc161xIdfCli::Platform makeCliPlatform() {
 
 ldc161x_idf_cli::Ldc161xIdfCli cli(device, makeCliPlatform());
 
+// The prompt has no trailing newline. The usb_serial_jtag driver sends a
+// partial line only when later output fills or flushes the packet, so a host
+// waiting for the prompt would stall; fsync() pushes it out and waits at most
+// about 50 ms. UART output needs no flush.
+void printPromptNow() {
+  cli.printPrompt();
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+  std::fflush(stdout);
+  fsync(fileno(stdout));
+#endif
+}
+
 void emitPrompt(ldc161x_idf_cli::PromptAction action) {
-  if (action == ldc161x_idf_cli::PromptAction::PRINT) cli.printPrompt();
+  if (action == ldc161x_idf_cli::PromptAction::PRINT) printPromptNow();
 }
 
 int readConsoleChar(uint32_t timeoutMs) {
@@ -300,7 +312,7 @@ bool readCliInputPass() {
         inputLength = 0;
         overflow = false;
         cli.println("input too long");
-        if (!cli.asynchronousWorkActive()) cli.printPrompt();
+        if (!cli.asynchronousWorkActive()) printPromptNow();
         return true;
       }
       if (inputLength == 0U) continue;
@@ -358,7 +370,7 @@ extern "C" void app_main(void) {
     cli.logError("Platform setup failed");
     cli.printStatus(!i2cStatus.ok() ? i2cStatus : gpioStatus);
     cli.println("\nType 'help' for commands");
-    cli.printPrompt();
+    printPromptNow();
     runCliForever();
     return;
   }
@@ -368,7 +380,7 @@ extern "C" void app_main(void) {
     cli.logError("Failed to bind explicit device profile");
     cli.printStatus(bindStatus);
     cli.println("\nType 'help' for commands");
-    cli.printPrompt();
+    printPromptNow();
   } else {
     cli.logInfo("Profile bound with zero I2C; scheduling cooperative initialization");
     cli.println("\nType 'help' for commands");
