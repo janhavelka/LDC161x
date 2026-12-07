@@ -53,8 +53,8 @@ returns the same raw `ESP_ERR_INVALID_STATE` (`259`) for an ordinary
 transaction NACK. That ambiguity is not authority to pulse a shared bus.
 
 Controller reconstruction is not proof of device recovery. Only the required
-complete initialization—both combined identity reads followed by full
-replay—re-establishes trusted LDC applied state. This is example policy, not
+complete initialization (both combined identity reads followed by full
+replay) re-establishes trusted LDC applied state. This is example policy, not
 core library behavior or a general shared-bus recipe. A production owner must
 serialize reconstruction and rebuild any owner-retained handles. Invalidate
 the LDC whose transaction or configuration trust failed and require bounded
@@ -179,6 +179,10 @@ LDC reads are not observationally neutral:
 
 - `DATAx_MSB` latches its LSB shadow, clears `UNREADCONVx`, and can clear the
   channel error that asserted STATUS/INTB;
+- a `DATAx_MSB` read without its `DATAx_LSB` read leaves the low word
+  pending: on an LDC1612 bench, once a later conversion overwrote that
+  result, the next MSB/LSB pair returned `DATAx_LSB` `0x0000`, so always read
+  the pair;
 - STATUS returns a snapshot, clears the latched error bits and `ERR_CHAN`, and
   deasserts INTB; it does not clear `UNREADCONVx`; and
 - another conversion can overwrite an unread result during a chunked batch.
@@ -186,16 +190,19 @@ LDC reads are not observationally neutral:
 Entering sleep also destroys conversion evidence: DATA values, latched error
 status, and INTB assertion are cleared. Treat sleep as an explicit acquisition
 boundary rather than a reversible pause of the last sample. Sleep does not
-clear `UNREADCONVx`, so `startWake()` clears the stale flags with a
-`DATAx_MSB`/`DATAx_LSB` read pair per physical channel while the chip is
-still asleep, then wakes it. Reading the MSB without its LSB there left the
-low word of a later post-wake sample reading `0x0000` on an LDC1612. The first acquisition after wake reports a channel fresh only after
-a conversion on it has completed since wake.
+clear `UNREADCONVx`, so `startWake()` reads each physical channel's
+`DATAx_MSB`/`DATAx_LSB` pair while the chip is still asleep, then wakes it.
+The first acquisition after wake reports a channel fresh only after a
+conversion on it has completed since wake.
 
 `startAcquire()` therefore owns the complete protocol: STATUS before DATA,
 MSB then LSB for each channel, and STATUS after DATA. Its fixed `SampleBatch`
 preserves both snapshots and the selected, valid, fresh, error and
-newer-conversion-pending masks. Do not split STATUS reads into an application
+newer-conversion-pending masks. `newerConversionPending` (quality flag
+`NEWER_CONVERSION_PENDING`) means STATUS-after shows `UNREADCONVx` for a
+channel the job just read: a newer conversion completed after the coherent
+read, and nothing was lost. It cannot detect an unread conversion that was
+overwritten before the read. Do not split STATUS reads into an application
 adapter and DATA reads into the library.
 In particular, `readDataReady()` is a destructive diagnostic snapshot, not a
 preflight for acquiring the same conversion: that extra STATUS read clears the
@@ -218,16 +225,3 @@ INTB routing and the optional `Config::intbAsserted` callback are independent.
 An application may own the GPIO interrupt entirely; its ISR should only notify
 the serialized owner. Without the observer callback, `readDataReady()` reads
 STATUS directly, while `readIntb()` reports that no observer is available.
-
-## Package checks
-
-Before publishing:
-
-```sh
-python scripts/generate_version.py check
-python tools/check_clean_consumer_compile.py
-```
-
-The clean-consumer check packs the library in a temporary directory and compiles
-against the extracted package. `Version.h` is generated from `library.json`;
-never edit it directly.

@@ -32,7 +32,15 @@ reads the 16-bit register value. Source: datasheet, p. 13.
 For conversion results, always read `DATAx_MSB` before `DATAx_LSB` for the same
 channel. The device uses an internal shadow register so that this sequence gives
 coherent data. Reading only `DATAx_LSB` does not update the I2C-facing `DATAx`
-field. Source: datasheet, pp. 14, 38, 47.
+field. Source: datasheet, pp. 14, 38, 47. Reading `DATAx_MSB` also clears the
+channel's `STATUS.UNREADCONVx` flag (datasheet, p. 48); a STATUS read does not
+(bench; see `06_modes_interrupts_status_and_faults.md`).
+
+Bench note (LDC1612, not in the datasheet): a `DATAx_MSB` read without its
+`DATAx_LSB` read leaves the channel's low word pending. If a later conversion
+then overwrites an unread result, the next `DATAx_MSB`/`DATAx_LSB` pair
+returns `DATAx_LSB = 0x0000` with a valid MSB. Complete every pair. Source:
+[wake LSB latch bench report](../../reports/20261207/wake-lsb-latch-bench-com3.md).
 
 ## Data Result Assembly
 
@@ -60,4 +68,4 @@ datasheet, p. 14.
 
 I2C is unavailable while `SD` is high. The `ADDR` pin may be changed while the
 device is in shutdown to select the alternate address. Source: datasheet,
-pp. 13-14.
+pp. 12-13.

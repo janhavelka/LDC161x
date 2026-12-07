@@ -36,7 +36,7 @@ startup banner or error status.
 
 - Shows 12 hours of identity checks, register readback and fresh CH0
   acquisition on one LDC1612 board at 400 kHz with no transport failure or
-  device reset, on the current library and example sources.
+  device reset, on the `776a20c` library and example sources.
 - Does not show CH1 or sequential-scan cadence under soak, LDC1614, target
   movement, temperature variation, a production scheduler or shared-bus
   peers, INTB, SD, `0x2B`, or the native ESP-IDF example. The diagnostic CLI

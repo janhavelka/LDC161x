@@ -16,11 +16,6 @@ cited hardware evidence and vendor references. Start with the repository
 - [HIL validation](HIL_VALIDATION.md) - hardware-in-the-loop procedure and evidence matrix.
 - [Validation status](VALIDATION_STATUS.md) - repeatable release checks,
   retained evidence boundaries, and hardware evidence still required.
-- [Code audit resolution](https://github.com/janhavelka/LDC161x/blob/main/docs/CODE_AUDIT_RESOLUTION.md) - disposition of every
-  F01-F34 audit candidate, the 2026-10-03 datasheet feature matrix, and the
-  resulting implementation changes.
-- [Retained branch review](https://github.com/janhavelka/LDC161x/blob/main/docs/RETAINED_BRANCH_AUDIT.md) - historical audit/port
-  dispositions, remaining qualification work, and retain/retire procedure.
 - [Release procedure](https://github.com/janhavelka/LDC161x/blob/main/docs/RELEASING.md) - maintainer preflight, commit, annotated
   tag, push, and GitHub release steps. This repository-only guide is excluded
   from the generic library package.
@@ -63,10 +58,16 @@ directory keeps short Markdown reports of the HIL and bench runs that current
 statements rely on. Raw runner JSON and serial transcripts are kept outside the
 tree; each report names its raw files and where they are, and each runner
 report gives the transcript's size and SHA-256 digest. The 2026-08-04 raw files
-remain recoverable from commit `695b572`. Implementation work is planned as
-executable promptsets in the repository-only [`prompts/`](https://github.com/janhavelka/LDC161x/blob/main/docs/prompts/README.md)
-directory, each with its status and resolution record. Superseded experiments,
-generated reports and consumer-specific ledgers remain available through Git
-history instead of the current tree. Current behavior is defined by the public
+remain recoverable from commit `695b572`.
+
+Active implementation work may be planned as executable promptsets in a
+repository-only `prompts/` directory. A promptset is removed once all its items
+are finished. The finished 2026-12 promptset (wake freshness, pending-conversion
+naming, boot console), the F01-F34 code audit resolution with the 2026-10-03
+datasheet review, and the 2026-10-23 retained branch review remain available at
+tag `v4.0.0` (`docs/prompts/`, `docs/CODE_AUDIT_RESOLUTION.md`,
+`docs/RETAINED_BRANCH_AUDIT.md`). Superseded experiments, generated reports and
+consumer-specific ledgers likewise remain available through Git history instead
+of the current tree. Current behavior is defined by the public
 headers, root README, maintained guides above, and changelog. Hardware readiness
 still requires the evidence defined by the HIL procedure.

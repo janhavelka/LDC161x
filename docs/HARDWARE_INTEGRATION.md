@@ -67,14 +67,16 @@ so qualify that pulse width on the target rather than inventing a library
 constant. If switched LDC power is used instead, prevent SDA/SCL back-powering
 above the unpowered device's absolute maximum rating.
 
-COM8 evidence makes independent MCU reset a required integration case: an LDC
-that was readable immediately before an ESP32-S2 upload/reboot refused its first
-combined read afterward while its rail remained powered; a true shared rail
-cycle restored it. The exact edge was not captured, so this does not prove an
-MCU GPIO glitch. It does prove that products must qualify MCU reset while the
-LDC stays energized. Holding SD at its defined shutdown default until bus pins
-and owner state are ready, then waiting at least 2 ms after release before one
-full initialization, is the simple isolated design pattern to qualify.
+The F1 bench fixture (ESP32-S2, COM8) makes independent MCU reset a required
+integration case: an LDC that was readable immediately before an ESP32-S2
+upload/reboot refused its first combined read afterward while its rail
+remained powered; a true shared rail cycle restored it. The exact edge was not
+captured, so this does not prove an MCU GPIO glitch, and the failure is still
+open ([Validation status](VALIDATION_STATUS.md#open-items), R2). Products must
+qualify MCU reset while the LDC stays energized. Holding SD at its defined
+shutdown default until bus pins and owner state are ready, then waiting at
+least 2 ms after release before one full initialization, is the simple
+isolated design pattern to qualify.
 
 ## Sensor and timing checklist
 
@@ -130,21 +132,12 @@ full initialization, is the simple isolated design pattern to qualify.
   initialization before acquiring another trusted sample. Invalidation sets
   `UNKNOWN`; `startApplyConfig()` alone cannot restore the identity trust lost
   at that boundary.
-- Reading `DATAx_MSB` latches its corresponding LSB, consumes
-  `UNREADCONVx`, and can clear the channel's latched error/INTB evidence.
-  Reading STATUS captures then clears the latched error bits, `ERR_CHAN`, and
-  INTB evidence; it does not clear `UNREADCONVx`. Production acquisition
-  therefore preserves a STATUS snapshot before any DATA read and reports
-  `UNREADCONVx` in the later STATUS snapshot as `newerConversionPending` and
-  `NEWER_CONVERSION_PENDING`: a newer conversion completed after the coherent
-  DATA read, and nothing was lost. That flag does not detect a conversion that
-  was overwritten before it was read.
-- Entering sleep clears DATA, latched error status, and INTB evidence. Treat it
-  as a destructive acquisition boundary and do not expect a pre-sleep sample
-  to remain available after wake. Sleep does not clear `UNREADCONVx`;
-  `startWake()` clears it with a `DATAx_MSB`/`DATAx_LSB` read pair per
-  physical channel while the chip is asleep, so the first acquisition after wake reports a channel
-  fresh only once a conversion on it has completed since wake.
+- DATA and STATUS reads and sleep entry change device evidence. Read each
+  `DATAx_MSB`/`DATAx_LSB` pair together, do not pre-read STATUS before an
+  acquisition, and treat sleep as a destructive acquisition boundary. The
+  driver's acquisition and `startWake()` jobs follow these rules; the
+  [owner integration contract](I2C_INTEGRATION.md#data-status-and-intb-effects)
+  gives the details.
 - A failed or cancelled write sequence can leave hardware partially changed or
   indeterminate. Inspect the terminal operation result and configuration fault;
   do not publish cached configuration as verified hardware state.
@@ -178,4 +171,4 @@ is maintained once in the hardware-evidence checklist of
 
 The F1 ESP32-S2/LDC1614 no-sensor and F2 ESP32-S3/LDC1612 bench reports
 qualify only their own fixtures and firmware commits. They do not satisfy these
-gates for another board or for release firmware.
+gates for another board or other firmware.

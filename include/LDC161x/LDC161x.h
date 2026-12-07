@@ -321,7 +321,7 @@ class LDC161x {
   /// Success means the read protocol completed; inspect the returned quality
   /// and channel masks before accepting measurements. This job does not wait
   /// for a conversion, so a successful batch may contain stale or faulty data.
-  /// Each STATUS read clears the latched error bits and ERR_CHAN and
+  /// Each STATUS read clears DRDY, the latched error bits and ERR_CHAN and
   /// de-asserts INTB; retain the returned snapshots if that evidence matters.
   /// STATUS reads do not clear UNREADCONVx; reading DATAx_MSB clears it for
   /// that channel, so channels outside the requested subset keep their unread
@@ -404,13 +404,17 @@ class LDC161x {
   /// @param observedStatus Receives the STATUS snapshot when one is read.
   /// @return Precise precondition, INTB-observation, or transport status.
   Status readDataReady(bool& ready, DeviceStatus& observedStatus);
-  /// @brief Enter sleep mode with one bounded CONFIG write.
-  /// @details Sleep entry clears the DATA registers and pending interrupt
-  /// state, which de-asserts INTB. It does not clear UNREADCONVx: a flag set
-  /// before sleep is still set while asleep. Read required DATA before
-  /// sleeping. startWake() clears the stale flags before it wakes the chip.
-  /// Direct calls use Config::i2cTimeoutMs and have no job deadline. The owner
-  /// must enforce any whole-request deadline in its transport callback.
+  /// @brief Enter sleep mode with at most one bounded CONFIG write.
+  /// @details Requires APPLIED_ACTIVE; success leaves APPLIED_SLEEPING. When
+  /// hardware is already APPLIED_SLEEPING this returns OK with no I2C. A
+  /// failed write that may have reached the device leaves DIRTY with
+  /// ConfigFault provenance. Sleep entry clears the DATA registers, error
+  /// conditions and pending interrupt state, which de-asserts INTB. It does
+  /// not clear UNREADCONVx: a flag set before sleep is still set while asleep.
+  /// Read required DATA before sleeping. startWake() clears the stale flags
+  /// before it wakes the chip. Direct calls use Config::i2cTimeoutMs and have
+  /// no job deadline. The owner must enforce any whole-request deadline in its
+  /// transport callback.
   /// @return Precise precondition or transport status.
   Status sleep();
 
@@ -420,16 +424,16 @@ class LDC161x {
   /// LDC1612, CH0..CH3 on LDC1614). The MSB read clears that channel's
   /// UNREADCONVx flag, which sleep leaves set; the LSB read completes the
   /// coherent pair. On an LDC1612 an MSB read without its LSB read left the
-  /// first post-wake sample read after a later conversion with DATAx_LSB =
-  /// 0x0000. The values read are the zeros left by sleep and are discarded. A
-  /// final CONFIG write then starts conversions. Maximum: 5 LDC1612 or 9
-  /// LDC1614 transfers. Requires APPLIED_SLEEPING; success
-  /// leaves APPLIED_ACTIVE. A failed, cancelled or expired drain leaves the
-  /// chip asleep and trusted. An ambiguous CONFIG write failure leaves DIRTY
-  /// with ConfigFault provenance. The job does not wait for a conversion:
-  /// until the first one completes, an acquisition reports the selected
-  /// channels as not fresh. estimateFrameTiming() gives the first-frame
-  /// estimate for scheduling.
+  /// low word pending: once a later conversion had overwritten an unread
+  /// result, the next MSB/LSB pair returned DATAx_LSB = 0x0000. The values
+  /// read are the zeros left by sleep and are discarded. A final CONFIG write
+  /// then starts conversions. Maximum: 5 LDC1612 or 9 LDC1614 transfers.
+  /// Requires APPLIED_SLEEPING; success leaves APPLIED_ACTIVE. A failed,
+  /// cancelled or expired drain leaves the chip asleep and trusted. An
+  /// ambiguous CONFIG write failure leaves DIRTY with ConfigFault provenance.
+  /// The job does not wait for a conversion: until the first one completes, an
+  /// acquisition reports the selected channels as not fresh.
+  /// estimateFrameTiming() gives the first-frame estimate for scheduling.
   /// @param operationId Nonzero caller correlation identity.
   /// @param deadlineMs Immutable absolute deadline on the owner timeline. The
   /// deadline horizon must be less than 2^63 ms; natural uint64_t wrap is safe.

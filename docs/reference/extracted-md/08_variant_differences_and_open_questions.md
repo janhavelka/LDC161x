@@ -9,8 +9,9 @@
 | Channel registers | Ch0/Ch1 registers valid | Ch0/Ch1/Ch2/Ch3 registers valid | datasheet, pp. 15-31 |
 | Auto-scan sequences | Ch0/Ch1 only | Ch0/Ch1, Ch0/Ch1/Ch2, or Ch0/Ch1/Ch2/Ch3 | datasheet, p. 29 |
 
-The compact notes focus on the four-channel LDC1614 driver but call out
-LDC1612-only limits where they affect register validation.
+The compact notes describe the four-channel LDC1614 register set and call out
+LDC1612 limits where they affect register validation. The driver supports both
+variants; the application selects one explicitly.
 
 ## Documented IDs
 
@@ -32,6 +33,7 @@ configuration decision unless another verified source is added.
 | Channel table typos | Datasheet Table 37 (p. 38) mislabels the channel 2 and channel 3 rows as `DATA1_MSB`/`DATA1_LSB` and describes the channel 3 LSB as Channel 0. The register list (p. 15) is authoritative: `DATA2_*` at `0x04`/`0x05` and `DATA3_*` at `0x06`/`0x07`. Source: datasheet, pp. 15, 38. |
 | Sleep bit polarity in the auto-calibration sequence | Section 8.1.5.2 (p. 44) steps 2 and 5 say to enter SLEEP with `CONFIG.SLEEP_MODE_EN = b0` and to exit with `b1`, inverting the CONFIG field definition on p. 29, where `b1` is Sleep Mode and `b0` is active. Follow the register definition. The design example on pp. 49-51 is correct: step 8b sets `SLEEP_MODE_EN = b0` to enable conversion and `CONFIG = 0x1601` has bit 13 clear. Source: datasheet, pp. 12, 29, 44, 49-51. |
 | Section 8.2.4 example self-conflict | Step 1b (p. 50) says the reference divider "can be set to 1" via `FREF_DIVIDER0 = 0x01`, but step 1c gives `CLOCK_DIVIDERS0 = 0x1002`, steps 2c and 3 compute with fREF = 20 MHz, and Table 47 (p. 51) states `FREF_DIVIDER0 = 2`. Section 8.2.3 (p. 49) states 500 SPS (TSAMPLE = 2.00 ms) while step 4 budgets 1000 - 8 - 1 = 991 us and Tables 47/48 label the result 1 kSPS. `07_initialization_reset_and_operational_notes.md` follows the register values (`FREF_DIVIDER0 = 2`, 1 kSPS). Source: datasheet, pp. 49-51. |
+| What clears `UNREADCONVx` | SNOA959 section 2.1 (p. 7) says a STATUS read or a DATA read clears the unread flags. The later datasheet names only the `DATAx_MSB` read (p. 48), and its STATUS-read clearing list (p. 47) covers the error bits, `ERR_CHAN` and INTB. An LDC1612 bench agrees with the datasheet: back-to-back STATUS reads gave `0x404C` then `0x000C`. Follow the datasheet. Source: datasheet, pp. 47-48; SNOA959, p. 7; [wake-freshness bench report](../../reports/20261205/wake-freshness-bench-com3.md). |
 
 ## Facts Not Documented in the PDFs
 
@@ -45,6 +47,15 @@ configuration decision unless another verified source is added.
 - Application notes include many related LDC/FDC devices; those notes should not
   be used as LDC1614 register evidence unless they explicitly reference
   LDC1612/LDC1614.
+- The PDFs do not say whether sleep clears `UNREADCONVx`. On an LDC1612 bench
+  it did not: the flags stayed set while asleep until the matching
+  `DATAx_MSB` read
+  ([wake-freshness bench report](../../reports/20261205/wake-freshness-bench-com3.md)).
+- The PDFs do not describe a `DATAx_MSB` read without its `DATAx_LSB` read. On
+  an LDC1612 bench it left the low word pending, and once a later conversion
+  had overwritten an unread result the next pair returned `DATAx_LSB = 0x0000`
+  ([wake LSB latch bench report](../../reports/20261207/wake-lsb-latch-bench-com3.md)).
+  Neither bench covered the LDC1614.
 
 ## Extraction Caveats
 

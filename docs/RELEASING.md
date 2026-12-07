@@ -20,7 +20,7 @@ git diff --check
 Choose the version under `AGENTS.md` and use
 `python scripts/generate_version.py bump patch`, `bump minor`, or `bump major`
 as appropriate, or `set X.Y.Z` for an explicit version. If `library.json`
-already carries the intended version because it was staged during the cycle,
+already carries the intended version because it was set during development,
 do not bump it again; run `python scripts/generate_version.py check` instead.
 Confirm `library.json`, `idf_component.yml`, `Doxyfile`, and
 `include/LDC161x/Version.h` all report the new version. Update the current
@@ -32,6 +32,7 @@ version/tag references intact and this procedure parameterised.
 Review the validation boundary; the F1 no-sensor and F2 LDC1612 bench reports
 qualify only their own fixtures and firmware commits, not product hardware or
 later behavior-changing firmware.
+
 Derive the release variables from the prepared metadata:
 
 ```powershell
@@ -118,29 +119,26 @@ replacing a tag.
 
 ## 5. Publish the GitHub release
 
-In GitHub:
+Write the release notes in a temporary file outside the repository
+(`$releaseNotes` below) with:
 
-1. Open **Releases** and select **Draft a new release**.
-2. Choose the tag you just pushed (`$tag`); do not create a second tag in
-   the UI.
-3. Keep `main` as the target and use title `LDC161x $tag`.
-4. Generate release notes, then reconcile them with the matching `$version`
-   section of `CHANGELOG.md`.
-5. Keep the no-sensor HIL limitations visible and publish the release.
+1. one short paragraph that names the main user-visible changes;
+2. a `Hardware evidence and its limits` section taken from
+   `docs/VALIDATION_STATUS.md`: what was run on which fixture and firmware
+   commit, and what was not run; and
+3. the matching `$version` section of `CHANGELOG.md`.
 
-With GitHub CLI, generate notes into a temporary file outside the repository:
+Link repository-only files such as `docs/reports/README.md` through the tag
+(`https://github.com/janhavelka/LDC161x/blob/$tag/...`) so the links keep
+pointing at the released text. Then publish the release on the existing tag:
 
 ```powershell
 $releaseNotes = Join-Path $env:TEMP "LDC161x-$tag-release-notes.md"
-gh api repos/janhavelka/LDC161x/releases/generate-notes -f "tag_name=$tag" -f "target_commitish=$releaseSha" --jq '.body' | Set-Content -Encoding utf8 $releaseNotes
-```
-
-Review and edit that file to include the matching changelog entries and the
-current hardware-evidence limitations, then publish the reconciled notes:
-
-```powershell
 gh release create $tag --verify-tag --title "LDC161x $tag" --notes-file $releaseNotes
 ```
+
+In the GitHub UI, choose the pushed tag instead of creating a new one, keep
+`main` as the target, and use the same title and notes.
 
 Verify the published objects:
 

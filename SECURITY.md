@@ -30,6 +30,8 @@ This library is designed for embedded systems. Security considerations include:
 
 ## Security Best Practices for Users
 
-- Always validate external inputs before passing to `Config`
+- Validate external inputs before building a `Config`;
+  `LDC161x::validateConfig()` checks a complete profile without any I2C
 - Use hardware watchdogs in production deployments
-- Keep dependencies updated
+- Track dependency updates, and repeat the I2C and hardware checks before
+  moving a pinned framework or ESP-IDF version

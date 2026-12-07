@@ -11,10 +11,13 @@
 - Section 2.1, p. 7 says STATUS or DATA reads clear unread-conversion flags.
   The later datasheet (SNOSCY9A, p. 48) names only the DATAx_MSB read as
   clearing `UNREADCONVx`, and its STATUS-read clearing list (p. 47) covers the
-  error bits, ERR_CHAN, and INTB only; this library follows the datasheet.
+  error bits, ERR_CHAN, and INTB only. The bench agrees with the datasheet,
+  not with SNOA959, and this library follows the datasheet.
   Hardware observation (2026-12-04, LDC1612 on an ESP32-S3 bench board, CH0
   and CH1 sequential): two back-to-back STATUS reads returned `0x404C` then
-  `0x000C`, so DRDY and ERR_CHAN cleared while `UNREADCONV0/1` stayed set. A
+  `0x000C`, so DRDY and ERR_CHAN cleared while `UNREADCONV0/1` stayed set.
+  The flags also stayed set through sleep until the matching DATAx_MSB read
+  ([wake-freshness bench report](../../reports/20261205/wake-freshness-bench-com3.md)). A
   separate STATUS readiness read still clears error evidence the acquisition
   would report, so preserve the first snapshot. In a sequential scan, an
   earlier channel can be unread before the final channel sets global DRDY.

@@ -2,7 +2,7 @@
 
 Boot console transcripts on the F2 board on COM3 (ESP32-S3 USB Serial/JTAG
 console, LDC1612 at `0x2A`, 400 kHz; [fixtures](../README.md#fixtures)),
-taken on 2026-12-05 for promptset item 03. A temporary host script reset the
+taken on 2026-12-05. A temporary host script reset the
 ESP32-S3 with esptool `--after watchdog_reset`, opened the port with DTR=0 and
 RTS=0, and sent `color off`, `result` and `state`. `result` prints the boot
 initialization job's terminal result.

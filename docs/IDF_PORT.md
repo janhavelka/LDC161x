@@ -37,8 +37,9 @@ The diagnostic `probe` session performs two identity reads and is not the
 normal owner initialization path. Discovery, dump, verify, self-test, watch,
 stress, sample-rate, and soak are bounded example-owned sessions rather than
 production scheduling policy. The example's internal I2C pull-up setting,
-GPIO8/GPIO9 pins, `0x2A` address, internal-clock estimate, and single-channel
-sensor profile are placeholders. Production hardware needs sized external
+GPIO8/GPIO9 pins, `0x2A` address, internal-clock estimate, and default
+single-channel sensor profile are placeholders; the opt-in Likal head profile
+fits only the F2 bench fixture. Production hardware needs sized external
 pull-ups and a reviewed board profile.
 
 ## I2C procedure for the LDC1612/LDC1614 on ESP-IDF
@@ -69,8 +70,11 @@ SNOSCY9A ([local copy](reference/LDC1614_datasheet.pdf)).
   `0x404C` then `0x000C`).
 - Reset the chip with `RESET_DEV` (register `0x1C`, bit 15), never with the
   I2C general call, which reaches every device on a shared bus. The datasheet
-  gives no wait after `RESET_DEV`; on the bench an identity read immediately
-  after the reset write passed 10/10 at 100 kHz and 10/10 at 400 kHz.
+  gives no wait after `RESET_DEV`. On the F2 LDC1612 bench an identity read
+  immediately after the reset write passed 10/10 at 100 kHz and 10/10 at
+  400 kHz; on the F1 LDC1614 fixture the first read after `RESET_DEV` failed,
+  and that failure is still open
+  ([Validation status](VALIDATION_STATUS.md#open-items), R2).
 
 ### Bus and device setup
 
@@ -90,7 +94,9 @@ SNOSCY9A ([local copy](reference/LDC1614_datasheet.pdf)).
    100 kHz timing, so it proves nothing about the configured speed.
 5. ESP-IDF 5.5.x returns `ESP_ERR_INVALID_STATE` for an address or data NACK
    as well as for several controller faults. Treat it as an ambiguous failed
-   transaction, not as proof that the bus is broken.
+   transaction, not as proof that the bus is broken. ESP-IDF 6.0.x returns
+   `ESP_ERR_INVALID_RESPONSE` for a NACK instead; re-check the raw error
+   codes whenever the ESP-IDF version changes.
 
 ### ESP32-S3 timing at 400 kHz
 
@@ -139,9 +145,11 @@ Bench evidence (2026-12-04, ESP32-S3 with a Likal_coils head: LDC1612 at
 | 400 kHz | 350, 400, 500 or 600 ns | 20/20 each; 50/50 at 400 and 500 ns | all passed |
 | 400 kHz | 500 ns with SCL low 1.35 us (the correction) | 50/50 | all passed |
 
-With the correction in the Arduino example at 400 kHz, the HIL runner passed
-82/82 commands (firmware `96399d8`), and `xfer stats` showed 0 failures in
-2631 transfers. This is evidence for one board with free-air coils, not a
+With the correction at 400 kHz, every F2 sensor gate from `96399d8` to
+`1992a80` and the 12-hour soak on `776a20c` (2,849,714 transfers) reported
+zero failed driver transfers, with the Arduino example and, on `1992a80`, the
+native ESP-IDF example ([Validation status](VALIDATION_STATUS.md#reported-hardware-evidence)).
+This is evidence for two boards of one design with free-air coils, not a
 qualification of other boards, cable lengths or pull-up values.
 
 ### Building the native example
@@ -153,15 +161,20 @@ name, configuration fails with `Failed to resolve component 'LDC161x'`. A
 directory junction does not help, because ESP-IDF resolves the real path.
 
 Give each target its own build directory and `sdkconfig`, so that a build for
-one target does not reuse the other target's configuration:
+one target does not reuse the other target's configuration. Run from
+`examples/esp_idf/basic`, so that both relative paths resolve to the same
+directory:
 
 ```sh
-idf.py -C examples/esp_idf/basic -B build/idf-s3 -D IDF_TARGET=esp32s3 -D SDKCONFIG=build/idf-s3/sdkconfig build
-idf.py -C examples/esp_idf/basic -B build/idf-s2 -D IDF_TARGET=esp32s2 -D SDKCONFIG=build/idf-s2/sdkconfig build
+idf.py -B build/idf-s3 -D IDF_TARGET=esp32s3 -D SDKCONFIG=build/idf-s3/sdkconfig build
+idf.py -B build/idf-s2 -D IDF_TARGET=esp32s2 -D SDKCONFIG=build/idf-s2/sdkconfig build
 ```
 
 CI builds both targets with the ESP-IDF version pinned in
-`.github/workflows/ci.yml`.
+`.github/workflows/ci.yml` (6.0.2). The
+[example guide](https://github.com/janhavelka/LDC161x/blob/main/examples/esp_idf/basic/README.md) describes the
+`sdkconfig.defaults.*` overlays for a USB Serial/JTAG console and the F2
+bench profile.
 
 ### Bring-up and verification on hardware
 
@@ -177,14 +190,17 @@ CI builds both targets with the ESP-IDF version pinned in
    `outcome=SUCCESS`.
 4. Run `xfer stats` and require `failures=0`.
 5. Run the HIL runner on clean firmware. The [HIL guide](HIL_VALIDATION.md)
-   defines acceptance. Example for a two-channel ESP32-S3 fixture:
+   defines acceptance. Example for the native example on a two-channel
+   ESP32-S3 fixture (use `--profile arduino` without `--expected-idf-version`
+   for the Arduino example):
 
 ```sh
-python tools/ldc161x_hil_runner.py --profile arduino --port COMx \
-  --channel-count 2 --expected-target esp32s3 \
-  --expected-firmware-commit SHA --operator NAME \
+python tools/ldc161x_hil_runner.py --profile idf --port COMx \
+  --channel-count 2 --expected-target esp32s3 --expected-idf-version v6.0.1 \
+  --expected-firmware-commit SHA --operator NAME --board BOARD \
   --serial-dtr off --serial-rts off --include-mode-matrix \
-  --include-stress --include-reset-stress --include-busfreq-stress
+  --include-stress --include-reset-stress --include-busfreq-stress \
+  --require-run --json-out hil.json --raw-transcript-out hil.serial.txt
 ```
 
 ### If transactions fail at one bus speed
@@ -214,9 +230,15 @@ python tools/check_core_timing_guard.py
 The checker parses the ESP-IDF `SRCS` list, scans compiled sources and local
 headers, and compares the local command table against the host-only CLI
 manifest and Arduino implementation. The IDF build never compiles the Arduino
-or common CLI source. The checker does not replace an `idf.py` build. Maintained CI builds ESP32-S2
-and ESP32-S3 with the pinned IDF version recorded in the workflow, and
-`idf_component.yml` declares the matching `idf: ">=6.0.0"` component floor.
-No hardware behavior is claimed without target logs for the exact variant,
-address, clock,
-sensor, INTB/SD wiring, deadline/fault procedure, and soak configuration.
+or common CLI source. The checker does not replace an `idf.py` build.
+Maintained CI builds ESP32-S2 and ESP32-S3 with the pinned IDF version
+recorded in the workflow, and `idf_component.yml` declares the matching
+`idf: ">=6.0.0"` component floor. It declares no `targets`; whether to limit
+the component to ESP32-S2 and ESP32-S3 is an open package decision
+([Validation status](VALIDATION_STATUS.md#open-items), R3).
+
+The native example has hardware evidence only on F2 (ESP32-S3, ESP-IDF
+v6.0.1): the `1992a80` sensor gate and one-hour soak, and a manual wake bench.
+No other hardware behavior is claimed without target logs for the exact
+variant, address, clock, sensor, INTB/SD wiring, deadline/fault procedure, and
+soak configuration.

@@ -10,13 +10,13 @@ I2C callbacks and monotonic time; no particular application, RTOS, or board is
 required. The maintained Arduino and native ESP-IDF examples target ESP32-S2/S3
 and keep their framework dependencies outside the library.
 
-The latest published release is **4.0.0**. It renames the driver family
-API, adds the poll-driven `startWake()` job, and renames the
-pending-conversion evidence; see the [4.0.0 changes](CHANGELOG.md#400---2026-12-07). Deployment requires
+The current release is **4.0.0**. It renames the package from `LDC1614` to
+`LDC161x`, replaces `wake()` with the poll-driven `startWake()` job, and
+renames the pending-conversion evidence; see Migration from 3.x below and the
+[4.0.0 changes](CHANGELOG.md#400---2026-12-07). A deployment needs its own
 evidence for the exact board, address strap, reference clock, LC sensors,
 channel mapping, INTB/SD wiring, fault policy, calibration, cadence, and soak
-conditions. See the
-maintained validation status and HIL guide before selecting a release.
+conditions; see Hardware evidence below.
 
 ## Core contract
 
@@ -50,22 +50,30 @@ maintained validation status and HIL guide before selecting a release.
 
 ## Installation
 
-On this branch, use the package and include path `LDC161x` and
-`<LDC161x/LDC161x.h>`, and declare the driver as `LDC161x::LDC161x`.
-Published v3.2.0 uses `LDC1614/LDC1614.h` and `LDC1614::LDC1614`.
+The package, include directory, and namespace are `LDC161x`. Include
+`<LDC161x/LDC161x.h>` and declare the driver as `LDC161x::LDC161x`.
 
-For PlatformIO:
+For PlatformIO, pin the release tag:
 
 ```ini
 lib_deps =
-  https://github.com/janhavelka/LDC161x.git#main
-build_unflags = -std=gnu++11 -std=gnu++14
-build_flags = -std=gnu++17
+  https://github.com/janhavelka/LDC161x.git#v4.0.0
 ```
 
-The repository root is also an ESP-IDF component. Add it through
-`EXTRA_COMPONENT_DIRS` or component-manager metadata. The native diagnostic
-example is under `examples/esp_idf/basic`.
+The library needs C++17 or newer. The pioarduino platform pinned in
+`platformio.ini` (`55.03.311`: arduino-esp32 3.3.11 on ESP-IDF 5.5.5) already
+compiles C++ newer than C++17. On a toolchain that defaults to C++11 or C++14,
+add `build_unflags = -std=gnu++11 -std=gnu++14` and
+`build_flags = -std=gnu++17`.
+
+The repository root is also an ESP-IDF component for ESP-IDF 6.0 or newer
+(`idf_component.yml` declares `idf: ">=6.0.0"`). Add it through
+`EXTRA_COMPONENT_DIRS` or component-manager metadata. ESP-IDF names the
+component after its directory, so `REQUIRES LDC161x` resolves only when that
+directory is named `LDC161x`. The core compiles no ESP-IDF API; the version
+floor covers the maintained example and CI. The manifest declares no target
+restriction; CI builds the native example for ESP32-S2 and ESP32-S3 with the
+ESP-IDF version pinned in the workflow.
 
 For another C++17 build system, compile `src/LDC161x.cpp`, add `include/` to
 the public include path, and implement the callbacks in `Config`. For example,
@@ -79,29 +87,39 @@ Link that object with your application. The core requires no framework SDK,
 PlatformIO runtime, exceptions, or RTTI. The repository's root CMake file is
 the ESP-IDF component entry point, not a requirement for other build systems.
 
-As an ESP-IDF component the library requires ESP-IDF 6.0 or newer;
-`idf_component.yml` declares `idf: ">=6.0.0"`. The driver core compiles no
-ESP-IDF API, so that floor records the maintained example and CI surface
-rather than a source dependency. The manifest declares no target restriction
-because the core is chip-independent; maintained CI builds the example for
-ESP32-S2 and ESP32-S3 with the IDF version pinned in the workflow.
-
-Host validation tools are pinned in `requirements-dev.txt`; the maintained
-Arduino build uses pioarduino `55.03.311` (Arduino 3.3.11 with ESP-IDF 5.5.5),
-pinned in `platformio.ini`. In this ESP-IDF generation, a synchronous
-transaction that does not reach the driver's internal `DONE` state is returned
-as `ESP_ERR_INVALID_STATE` (`259`), including an ordinary slave NACK. The
-example transport therefore preserves `259` as raw detail but maps it to a
-generic transaction failure, never by itself to a failed shared bus. ESP-IDF 6
-renames the NACK result to `ESP_ERR_INVALID_RESPONSE`; see the
+Both maintained ESP32 examples share one example-owned transport on the
+ESP-IDF new-master I2C driver in `examples/esp32/`. On ESP-IDF 5.5, which the
+pinned Arduino platform uses, an ordinary NACK and several controller faults
+all return `ESP_ERR_INVALID_STATE` (`259`). ESP-IDF 6 reports a NACK as
+`ESP_ERR_INVALID_RESPONSE` (`264`); see the
 [official migration note](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s2/migration-guides/release-6.x/6.0/peripherals.html#i2c-master-driver-updates).
+The example transport maps either code from a transaction to `I2C_ERROR` with
+the raw code as detail, never by itself to a failed bus. Its explicit
+`busrecover` command is example policy, not part of the core; see
+[I2C owner integration](docs/I2C_INTEGRATION.md) for the
+controller-reconstruction contract and why an address ACK is not device
+admission. On ESP32-S3 at 400 kHz the transport also corrects the SDA hold and
+SCL low times that ESP-IDF programs; an application with its own bus owner
+needs the same correction or a clock of 355 kHz or less. See
+[Native ESP-IDF integration](docs/IDF_PORT.md).
 
-Both maintained ESP32 diagnostics share one example-owned ESP-IDF new-master
-transport rather than a parallel Wire backend. Its explicit `busrecover`
-boundary is example/build-tool policy, not a dependency of the
-framework-neutral core; see [I2C owner integration](docs/I2C_INTEGRATION.md)
-for the controller-reconstruction contract and why an address ACK is not
-device admission.
+## Device feature coverage
+
+| Device function | API |
+| --- | --- |
+| LDC1612 (CH0-CH1) and LDC1614 (CH0-CH3) at `0x2A` or `0x2B` | `DeviceVariant` and `I2cAddress` are explicit. Both parts report the same identity values, so the variant is not detected. Raw access rejects CH2/CH3 registers on LDC1612. |
+| Identity check and configuration replay | `startInitialize()` reads MANUFACTURER_ID and DEVICE_ID, then replays the complete profile. `startApplyConfig()` replays only. Replay writes every physical channel. `expectedConfigurationRegister()` gives values and masks for readback comparison. |
+| Single-channel continuous and multi-channel sequential modes | `OperatingMode`, `activeChannel`, and `RRSequence` (CH0-CH1, CH0-CH2, CH0-CH3). The chip has no arbitrary scan list. |
+| Conversion time, settling, input and reference dividers, offset | Per-channel `ChannelConfig`: `rcount`, `settleCount`, `finDivider`, `frefDivider`, `offset`. `validateConfig()` checks them against the clock and sensor-frequency bounds; `calculateSensorFrequencyHz()` and `estimateFrameTiming()` use them. |
+| Internal or external reference clock; input deglitch filter | `ReferenceClock` (source, nominal frequency, tolerance) and `Deglitch` (1, 3.3, 10, or 33 MHz). |
+| Drive current and sensor activation | `ChannelConfig::driveCurrentCode`, `sensorActivation` (full current or low power), and `nominalDriveCurrentMicroamps()`, a datasheet table value rather than measured current. |
+| RP override, automatic amplitude correction, initial drive current | `rpOverrideEnabled`, `autoAmplitudeCorrectionEnabled`, and `readInitDriveCurrent()`. Change them through sleep, profile update, replay, and wake. |
+| CH0 high-current drive | `highCurrentDriveEnabled`, single-channel CH0 only. IDRIVE does not set its current, and the nominal current table does not describe it. |
+| ERROR_CONFIG routes | `ErrorReporting` covers every route, including data ready; `encodeErrorReporting()` gives the register value. STATUS names one error channel, and zero-count has no DATA route. |
+| Data ready and INTB | `readDataReady()` (needs `ErrorReporting::dataReady`), `intbDisabled`, and `readIntb()` with the optional `Config::intbAsserted` observer. Interrupt handling may stay in the application. |
+| Coherent 28-bit readout | `startAcquire()`: STATUS before, DATAx_MSB then DATAx_LSB per selected channel, STATUS after. One `SampleBatch` reports fresh, valid, error, and newer-conversion-pending masks. Channels are read in sequence, not sampled simultaneously. |
+| Sleep, wake, software reset, shutdown | `sleep()`, `startWake()`, and `startResetAndReapply()`. SD is application-owned; after an SD cycle call `invalidateAppliedState()` and run `startInitialize()`. |
+| Raw register diagnostics | `readRegister16()`, `writeRegister16()`, `decodeDeviceStatus()`, and `decodeChannelSample()`. A raw write invalidates the applied state. |
 
 ## Explicit profile
 
@@ -195,6 +213,10 @@ The illustrative result-drain loop is bounded by `RESULT_CAPACITY == 2`.
 Production code should use its existing fixed request identity and result
 reservation rather than inventing a second queue around the driver.
 
+A normal sequence is `startInitialize()`, then `startWake()`, then repeated
+`startAcquire()`, each driven by `poll()` and finished by `takeResult()`. Each
+start needs a free result slot and an operation ID that is not active or queued.
+
 At or after the absolute deadline, `poll()` completes the job as timed out
 without issuing another transfer. Before work starts, the poll divides the
 remaining deadline budget across the callbacks it may invoke; every callback
@@ -210,11 +232,11 @@ wait in that limit.
 
 ## Operation classes and bounds
 
-One instruction is one physical transport callback.
+Counts are physical transport callbacks.
 
 | Class | API | Maximum callbacks | Scheduling contract |
 | --- | --- | ---: | --- |
-| Steady state | `readDeviceStatus`, `readDataReady`, `sleep`, `readInitDriveCurrent`, raw register read/write | 0 or 1 per call | Bounded by the injected callback timeout; no retry. INTB observation may be bus-silent. |
+| Single transfer | `readDeviceStatus`, `readDataReady`, `sleep`, `readInitDriveCurrent`, raw register read/write | 0 or 1 per call | Bounded by the injected callback timeout; no retry. INTB observation may be bus-silent. |
 | Wake | `startWake` | 5 for LDC1612; 9 for LDC1614 | A DATAx_MSB/DATAx_LSB read pair per physical channel while asleep, then the CONFIG write. No job when already active. |
 | Acquisition | `startAcquire` | `2 + 2N`, up to 10 for four channels | STATUS before, MSB/LSB per selected channel, STATUS after; caller budgets each poll. |
 | Configuration apply | `startApplyConfig` | 13 for LDC1612; 23 for LDC1614 | Multi-poll write procedure; failure/cancel may leave partial or indeterminate hardware state. |
@@ -229,10 +251,10 @@ because the device did not accept the transaction. Once reset reached or may
 have reached the device, a later failure terminates with the exact transport
 status and unknown applied-state evidence.
 
-The LDC1612/LDC1614 has no library-managed NVM programming or calibration
-storage procedure. Commissioning/calibration remains application work. Raw
-diagnostic writes are single-transfer advanced operations, not a maintenance
-framework and never receive blind retries.
+The driver has no NVM programming or calibration storage procedure.
+Commissioning and calibration remain
+application work. Raw diagnostic writes are single-transfer advanced
+operations and are never retried.
 
 Initialization, apply, and reset/reapply finish in sleep mode. Their successful
 writes establish the applied profile; they do not read configuration registers
@@ -251,20 +273,20 @@ does not expose a half batch or update the last complete publication.
 Every result includes:
 
 - terminal phase, register, channel, completed/maximum transfer counts, and
-  requested/completed channel masks in `finalProgress`;
+  requested/completed channel masks in `finalProgress`; and
 - immutable operation identity, kind, outcome, full status/effect provenance,
   configuration revision, and the owner timestamp supplied at the terminal
-  `poll()` boundary (zero for bus-silent `cancelJob()`);
+  `poll()` boundary (zero for bus-silent `cancelJob()`).
 
 Successful acquisition results additionally include:
 
 - selected, valid, fresh, error, and newer-conversion-pending channel masks;
 - the pre-DATA and post-DATA STATUS snapshots;
 - raw 28-bit count, raw register words, and silicon-level quality flags per
-  selected channel;
-- owner-supplied terminal poll-boundary time and the applied configuration
-  revision. Timestamp after `poll()` returns if wall-clock completion time is
-  required by the application.
+  selected channel; and
+- the owner-supplied terminal poll-boundary time and the applied configuration
+  revision. Timestamp after `poll()` returns if the application needs
+  wall-clock completion time.
 
 The device has destructive read behavior:
 
@@ -274,26 +296,26 @@ The device has destructive read behavior:
   and deasserts INTB; it does not clear `UNREADCONVx`; and
 - a new conversion can overwrite unread data while a chunked read is active.
 
-For that reason acquisition always reads STATUS before DATA, preserves both
-STATUS snapshots, and reports a pending newer conversion
-(`newerConversionPending`, `NEWER_CONVERSION_PENDING`). DATAx is read MSB
-before LSB, so STATUS-after showing `UNREADCONVx` for a channel the job just
-read means a newer conversion completed after the coherent DATAx_MSB/LSB read.
-Nothing was lost, and the flag does not invalidate the coherent pair already
-captured. It cannot detect an unread conversion that was overwritten before
-the read, so its absence does not prove that every conversion was captured. Fresh
-under-range zero and over-range `0x0FFFFFFF` are classified even when
-corresponding device reporting bits are disabled; stale zero is not
-misreported as a range fault. When routed and observed, watchdog, amplitude,
-zero-count, stale, and pending-newer-conversion conditions remain visible
-separately from transport success. `validChannels` means fresh with no decoded
-range/silicon error, not proof that every silicon fault route was enabled;
-`NEWER_CONVERSION_PENDING` is orthogonal and can coexist. Disabled `ERROR_CONFIG`
-routes can hide evidence, and zero-count can latch after STATUS-before then be cleared by the matching
-DATAx_MSB read. `errorChannels` and per-channel quality retain every cause the
-driver can observe. Configuration
-trust is reported by `AppliedConfigState`; acquisition is rejected before I2C
-unless that state is `APPLIED_ACTIVE`.
+For that reason acquisition always reads STATUS before DATA and keeps both
+STATUS snapshots. DATAx is read MSB before LSB. When STATUS-after shows
+`UNREADCONVx` for a channel the job just read, the batch sets that channel in
+`newerConversionPending` and its sample carries `NEWER_CONVERSION_PENDING`: a
+newer conversion completed after the coherent DATAx_MSB/LSB read. Nothing was
+lost, and the captured pair stays valid. The flag cannot detect an unread
+conversion that was overwritten before the read, so its absence does not prove
+that every conversion was captured.
+
+Fresh under-range zero and over-range `0x0FFFFFFF` are classified even when
+the corresponding reporting routes are disabled; a stale zero is not reported
+as a range fault. Watchdog, amplitude, and zero-count faults are visible only
+through their enabled `ERROR_CONFIG` routes, and they are reported separately
+from transport success. `validChannels` means fresh with no decoded
+range/silicon error, not proof that every fault route was enabled;
+`NEWER_CONVERSION_PENDING` is orthogonal and can coexist. Zero-count can latch
+after STATUS-before and then be cleared by the matching DATAx_MSB read.
+`errorChannels` and per-channel quality retain every cause the driver can
+observe. Configuration trust is reported by `AppliedConfigState`; acquisition
+is rejected before I2C unless that state is `APPLIED_ACTIVE`.
 
 LDC multi-channel conversion is sequential. Atomic batch publication means the
 software result is committed together; it does not mean channels were sampled
@@ -336,9 +358,10 @@ asleep. `startWake()` therefore reads `DATAx_MSB` and then `DATAx_LSB` of
 every physical channel while the chip is still asleep. The MSB read clears the
 flag; the LSB read completes the pair, because an MSB read alone left the low
 word of a later post-wake sample reading `0x0000` on an LDC1612. Then it
-writes the waking CONFIG value. After wake, an acquisition reports a channel fresh only
-once a conversion on it has completed; until then it reports the selected
-channels stale instead of presenting the sleep-cleared zero as a new sample.
+writes the waking CONFIG value. After wake, an acquisition reports a channel
+fresh only once a conversion on it has completed; until then it reports the
+selected channels stale instead of presenting the sleep-cleared zero as a new
+sample.
 
 Do not infer a stuck shared bus from ESP-IDF 5.5.x raw detail 259 or retry only
 the failed register. If controller reconstruction and idle-high lines do not
@@ -348,13 +371,12 @@ device-local reset, wait at least 2 ms after SD is released, and then run full
 initialization. Without that hardware, a true LDC rail cycle is the safe
 recovery boundary.
 
-Also qualify an MCU-only reset while the LDC rail remains powered. On COM8, an
-LDC that was readable before an ESP32-S2 upload/reboot refused the first
-combined read afterward and recovered only after a true rail cycle. The exact
-electrical edge was not captured, so this is a proven transition interval, not
-proof of a GPIO or silicon cause. A defined SD shutdown default through MCU
-boot, followed by the data-sheet wake interval and one full initialization, is
-the preferred device-local design when the hardware can provide it.
+Also qualify an MCU-only reset while the LDC rail remains powered. On fixture
+F1 (ESP32-S2, LDC1614), an LDC that answered before an MCU upload and reboot
+refused combined reads afterward until its rail was cycled. The electrical
+cause was not captured. Where the hardware allows it, hold SD asserted through
+MCU boot, release it, wait the data-sheet wake interval, and run one full
+initialization.
 
 A configuration write that could have reached hardware records full
 `ConfigFault` provenance: original `Status`, job and phase, register, channel,
@@ -429,32 +451,24 @@ These tools aid bring-up; protocol stress on a no-sensor board is not evidence
 of sensor accuracy, production cadence, coil suitability, or physical INTB/SD
 behavior.
 
-## Migration from v2
+## Migration from 3.x
 
-v3 is a deliberate breaking release.
+Version 4.0.0 is a breaking release. There are no deprecated aliases.
 
-| v2 | v3 |
+| 3.x | 4.0.0 |
 | --- | --- |
-| `begin(config)` | `bind(config)` then `startInitialize(id, deadline)` / `poll()` / `takeResult()` |
-| `tick()` plus separate staged APIs | one `poll(nowMs, maxTransfers)` job engine; no `tick()` |
-| `readChannel`, `readAllChannels`, `readFreshChannels`, `startReadChannels` | `startAcquire(mask, id, deadline)` with one status-aware `SampleBatch` result |
-| blocking channel reads and cached-sample age/accessors | owner-driven `startAcquire` / `poll` / `takeResult`; retain or timestamp the returned batch in application storage |
-| `dataReady()` | `readDataReady(bool&, DeviceStatus&)`, which preserves the destructive STATUS snapshot |
-| `readStatusRaw()` | diagnostic `readRegister16(REG_STATUS, value)`; prefer `readDeviceStatus()` when decoded fields are needed |
-| `probe()` | diagnostic reads of `REG_MANUFACTURER_ID` and `REG_DEVICE_ID`; production admission uses `startInitialize()` |
-| `syncConfig()` | `startApplyConfig(id, deadline)` |
-| `resetAndReapply()` | `startResetAndReapply(id, deadline)` |
-| `softReset()` | `startResetAndReapply()`; a raw RESET_DEV write is diagnostic and leaves applied state unknown |
-| runtime `set*()` configuration calls | sleep, `updateDesiredConfig()`, then `startApplyConfig()`; transport/address/variant changes require `end()` and `bind()` |
-| `readInitIdrive()` | `readInitDriveCurrent()` |
-| `getSettings()` / `settings()` / `getConfig()` | `config()`, `appliedConfigState()`, `configRevision()`, and `jobProgress()` |
-| `calcSensorFrequency()` | checked `calculateSensorFrequencyHz()` |
-| separate settle/sample/conversion-time helpers | conservative `estimateFrameTiming()` and its fixed-unit fields |
-| library `recover()`, OFFLINE latch, backoff, bus/hard-reset hooks | application recovery plus `invalidateAppliedState()` and explicit initialization/replay |
-| raw `channelCount`, address, error mask, and optional clock facts | explicit typed variant, address, channel mask, clock, profile, and `ErrorReporting` |
-| per-transfer health admission | non-authoritative `TransportStats`; owner retains health/admission authority |
+| Package, include directory, namespace, and class `LDC1614`: `<LDC1614/LDC1614.h>`, `LDC1614::LDC1614` | `LDC161x`: `<LDC161x/LDC161x.h>`, `LDC161x::LDC161x` |
+| `LDC1614_` macros, for example `LDC1614_VERSION_STRING` | `LDC161X_` prefix, for example `LDC161X_VERSION_STRING` |
+| `wake()`, one CONFIG write | `startWake(id, deadline)`, then `poll()` and `takeResult()`; returns `OK` without a job or result when already active |
+| `SampleQualityFlag::DATA_LOST` | `SampleQualityFlag::NEWER_CONVERSION_PENDING` (same bit) |
+| `SampleBatch::overrunChannels` | `SampleBatch::newerConversionPending` |
+| CLI `overrun=` and `DATA_LOST` | CLI `newer_pending=` and `NEWER_CONVERSION_PENDING` |
 
-## Examples and validation
+For 2.x code, apply the breaking changes in the 3.0.0 entry of the
+[changelog](CHANGELOG.md) first; the README at tag `v3.2.0` has a 2.x-to-3.x
+API table.
+
+## Examples and documentation
 
 - [Arduino diagnostic CLI](https://github.com/janhavelka/LDC161x/blob/main/examples/01_basic_bringup_cli/README.md): cooperative
   bring-up firmware with colored comprehensive help and a one-transfer owner
@@ -465,33 +479,15 @@ v3 is a deliberate breaking release.
   results, side effects, and recovery.
 - [Hardware integration](docs/HARDWARE_INTEGRATION.md): board, sensor, timing,
   and physical-evidence checklist.
+- [Native ESP-IDF integration](docs/IDF_PORT.md): component use, the ESP-IDF
+  I2C procedure for this chip, and local builds of the native example.
 - [HIL validation](docs/HIL_VALIDATION.md): target procedure and evidence rules.
 - [Validation status](docs/VALIDATION_STATUS.md): repeatable release checks,
   retained evidence boundaries, and remaining physical gates.
 - [Release procedure](https://github.com/janhavelka/LDC161x/blob/main/docs/RELEASING.md): exact maintainer
   validation, commit, annotated-tag, and GitHub publication sequence.
 - [Documentation index](https://github.com/janhavelka/LDC161x/blob/main/docs/README.md): maintained guides, references, and
-  archive boundaries.
-- [Retained branch review](https://github.com/janhavelka/LDC161x/blob/main/docs/RETAINED_BRANCH_AUDIT.md): historical audit/port
-  dispositions, remaining work, and retain/retire procedure.
-
-Two bench fixtures have hardware reports. On an ESP32-S2 with an LDC1614 and
-no sensor (F1), clean `e4d0436` (library 3.1.0) passed the 187-command
-non-reset matrix and a one-hour non-reset soak (2,926 cycles and 32,186
-commands with zero failures, unknowns, or resets); `RESET_DEV` failed there on
-`5e3199e`, and that failure is unresolved. On two ESP32-S3 boards with an
-LDC1612 sensor head (F2), 4.0.0 development firmware passed the sensor HIL gate
-with the Arduino example on clean `96399d8`, `c52444c`, `776a20c`, and
-`1992a80`, including `stress_reset` 10/10 in each, and a 12-hour CH0 sensor
-soak on `776a20c` (10,346 cycles with zero failures or resets). On `1992a80`
-the native ESP-IDF example (ESP-IDF v6.0.1) also passed the sensor gate and a
-one-hour CH0 soak (1,479 cycles with zero failures or resets), and both
-examples read a normal first sample after every mode-matrix wake. Each result
-covers only its own fixture and commit; none
-is exact-release target acceptance. See [HIL validation](docs/HIL_VALIDATION.md)
-and the repository-only
-[report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md)
-for the precise boundary.
+  evidence boundaries.
 
 Generate the public API and maintained-guide site locally with:
 
@@ -502,5 +498,36 @@ doxygen Doxyfile
 Open `docs/doxygen/html/index.html` after generation. The output directory is
 ignored; edit the source Markdown or public headers, never generated HTML.
 
-Do not infer target hardware suitability from a successful native test or
-firmware build. See the validation documents before making a deployment claim.
+## Hardware evidence
+
+Native tests, builds, and contract checks are software results, not hardware
+evidence. Two bench fixtures have short reports, indexed in the
+repository-only
+[report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md):
+
+- F2: two ESP32-S3 boards with a Likal_coils head (LDC1612 at `0x2A`, coils
+  on CH0 and CH1 in free air, 24 MHz CLKIN, INTB and SD not used). With the
+  Arduino example, clean `96399d8`, `c52444c`, `776a20c`, and `1992a80` passed
+  the sensor HIL gate, including `stress_reset` 10/10 each time, and clean
+  `776a20c` passed a 12-hour CH0 soak (10,346 cycles, no failures or resets).
+  With the native ESP-IDF example on ESP-IDF v6.0.1 (CI builds v6.0.2), clean
+  `1992a80` passed the gate and a one-hour CH0 soak (1,479 cycles, no failures
+  or resets). On `1992a80` both examples read a normal first sample after every
+  mode-matrix wake. `1992a80` has the 4.0.0 library and example code; the
+  `v4.0.0` commit differs from it only in documentation, and no run used
+  firmware built from that commit.
+- F1: an ESP32-S2 with an LDC1614 and no sensors, running library 3.1.0. Clean
+  `e4d0436` passed a 187-command non-reset matrix and a one-hour non-reset
+  soak (2,926 cycles, no failures or resets). These runs predate later
+  behavior fixes and do not validate the current driver. On `5e3199e` the
+  MANUFACTURER_ID read after a RESET_DEV write failed; that failure is
+  unresolved.
+
+No report covers an LDC1614 with sensors, channels 2-3, address `0x2B`, INTB
+or SD, unplug and replug, a stuck bus, drive-current tuning, or an ESP32-S2
+with sensors. Each result covers only its own fixture and commit and is not
+acceptance for a product. A successful native test or firmware build says
+nothing about target hardware suitability; see
+[HIL validation](docs/HIL_VALIDATION.md) and
+[Validation status](docs/VALIDATION_STATUS.md) before making a deployment
+claim.

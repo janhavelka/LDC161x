@@ -30,15 +30,18 @@ and amplitude error flags when enabled through `ERROR_CONFIG`. Bits 11:0 are
 the top 12 bits of the 28-bit conversion result. `DATAx_LSB` holds the lower
 16 bits. Source: datasheet, pp. 16-19.
 
-Always read `DATAx_MSB` first. Source: datasheet, pp. 16-19, 38.
+Always read `DATAx_MSB` first, then the matching `DATAx_LSB`. Source:
+datasheet, pp. 16-19, 38. See
+[Protocol notes](04_protocol_commands_and_transactions.md#register-reads) for
+the bench effect of an MSB read without its LSB read.
 
 ## Timing Registers
 
 `RCOUNTx` values below `0x0005` are not valid for normal conversion timing.
 `SETTLECOUNTx` values `0x0000` and `0x0001` have special short-settle meanings;
 `0x0002` through `0xFFFF` scale with the channel reference frequency. Source:
-datasheet, pp. 20, 22-23. Multi-channel operation applies tighter Table 43
-minimums; see
+datasheet, pp. 20, 22-23. Selected channels in either conversion mode must
+meet the tighter Table 43 minimums; see
 [Electrical and timing notes](03_electrical_and_timing.md#conversion-timing).
 
 `CLOCK_DIVIDERSx` fields:

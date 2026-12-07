@@ -7,24 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Removed the finished implementation promptset
+  [`docs/prompts/`](https://github.com/janhavelka/LDC161x/tree/v4.0.0/docs/prompts)
+  and the finished audit records
+  [`docs/CODE_AUDIT_RESOLUTION.md`](https://github.com/janhavelka/LDC161x/blob/v4.0.0/docs/CODE_AUDIT_RESOLUTION.md)
+  and
+  [`docs/RETAINED_BRANCH_AUDIT.md`](https://github.com/janhavelka/LDC161x/blob/v4.0.0/docs/RETAINED_BRANCH_AUDIT.md)
+  from the tree. They remain available at tag `v4.0.0`.
+
+### Fixed
+
+- Corrected the README, this changelog and the maintained guides after the
+  4.0.0 release.
+
 ## [4.0.0] - 2026-12-07
 
 ### Breaking changes
 
-- Renamed the package, include directory, namespace and driver class from
-  `LDC1614` to `LDC161x`. The generated `Version.h` macros (for example
-  `LDC161X_VERSION_STRING`), the `LDC161X_REPRODUCIBLE_BUILD` build variable
-  and the example build macros now use the `LDC161X_` prefix instead of
-  `LDC1614_`. Select the exact chip with `DeviceVariant::LDC1612` or
-  `DeviceVariant::LDC1614`.
+- Renamed the package, GitHub repository, include directory, namespace and
+  driver class from `LDC1614` to `LDC161x`. The generated `Version.h` macros
+  (for example `LDC161X_VERSION_STRING`), the `LDC161X_REPRODUCIBLE_BUILD`
+  build variable and the example build macros now use the `LDC161X_` prefix
+  instead of `LDC1614_`. Repository tools and example sources follow the new
+  name, for example `tools/ldc161x_hil_runner.py`. The native ESP-IDF example
+  requires the component `LDC161x`, and ESP-IDF names a component after its
+  directory, so the checkout directory must have that name. Select the exact
+  chip with `DeviceVariant::LDC1612` or `DeviceVariant::LDC1614`.
 - Replaced `wake()` with the poll-driven job
   `startWake(operationId, deadlineMs)` (`JobKind::WAKE`, new phase
   `JobPhase::DRAIN_STALE_DATA`). While the chip is still asleep it reads
   `DATAx_MSB` and then `DATAx_LSB` of every physical channel, then writes the
-  waking CONFIG value: 5 transfers on LDC1612, 9 on LDC1614. It returns `OK` without admitting a
-  job when the chip is already active. The example `wake` command is now a
-  scheduled job in both CLIs and prints `wake already_active=1` when no job
-  was needed; the HIL runner checks it as a job.
+  waking CONFIG value: 5 transfers on LDC1612, 9 on LDC1614. It returns `OK`
+  without admitting a job when the chip is already active. A failed,
+  cancelled or expired drain leaves the chip asleep and its configuration
+  trusted; an ambiguous CONFIG write failure leaves the state `DIRTY` with
+  `ConfigFault` provenance. The example `wake` command is now a scheduled job
+  in both CLIs and prints `wake already_active=1` when no job was needed; the
+  HIL runner checks it as a job.
 - Renamed the acquisition evidence that named a pending newer conversion as
   data loss: `SampleQualityFlag::DATA_LOST` is now
   `SampleQualityFlag::NEWER_CONVERSION_PENDING` (same bit, `1U << 7`), and
@@ -60,13 +81,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Likal_coils sensor head: LDC1612 at `0x2A`, main coil on CH0 and reference
   coil on CH1 scanned in sequence, external 24 MHz clock. Its drive code and
   sensor bounds are free-air bench values. Example-only.
-
 - Opt-in settings for running the native ESP-IDF example on a native-USB
   ESP32-S3 fixture: `sdkconfig.defaults.usb_serial_jtag` selects the USB
   Serial/JTAG console (the example then installs its driver, which `select()`
   input needs), and `sdkconfig.defaults.likal_head` selects a new menuconfig
-  profile with the Arduino `esp32s3_likal_head` values. The default build is
-  unchanged.
+  profile with the Arduino `esp32s3_likal_head` values. On the USB
+  Serial/JTAG console the example flushes each prompt with `fflush()` and
+  `fsync()`, which waits at most about 50 ms; without it the prompt, which has
+  no trailing newline, stayed in the driver and the HIL runner timed out on
+  its first command. The default build is unchanged.
 
 ### Fixed
 
@@ -79,6 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Enforce Table 43's selected-channel RCOUNT and SETTLECOUNT minimums in
   single-channel mode too, and reject conversion windows shorter than one
   divided sensor-input period within the declared frequency/clock bounds.
+  `cmd::CONVERSION_RCOUNT_MIN` and `cmd::CONVERSION_SETTLE_MIN` name the
+  limits; `MULTI_RCOUNT_MIN` and `MULTI_SETTLE_MIN` remain as aliases.
 - Correct the native device model's scan-complete data-ready and sticky
   first-error behavior; add focused timing/readiness regressions.
 - Remove the diagnostic sample-rate command's destructive pre-read in both
@@ -90,20 +115,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reported fresh and decoded as UNDER_RANGE. LDC1612 bench reads on
   2026-12-05: STATUS `0x000C` after sleep, `0x0000` after the DATA0 and DATA1
   MSB reads while asleep, `0x0000` immediately after wake and `0x404C` 0.2 s
-  later.
+  later. The released drain reads each `DATAx_MSB`/`DATAx_LSB` pair: on the
+  2026-12-07 LDC1612 bench, an MSB read without its LSB read left the low
+  word pending, and once a later conversion overwrote an unread result the
+  next read returned DATA_LSB `0x0000` with a valid MSB.
 - The native device model now follows the datasheet and the bench: a STATUS
   read and sleep entry leave `UNREADCONVx` set; only a `DATAx_MSB` read clears
-  it. Tests that relied on STATUS clearing the flags now assert the hardware
-  behavior.
+  it. It also models the pending low word after a `DATAx_MSB` read without
+  its `DATAx_LSB` read. Tests that relied on STATUS clearing the flags now
+  assert the hardware behavior.
 - The Arduino example's boot `init` no longer times out on ESP32-S3 when no
-  host reads the USB Serial/JTAG console. With the 256-byte default transmit
-  buffer full, arduino-esp32 3.3.x made each write wait up to 2 s, and the
-  boot `init` ended `TIMED_OUT` after one transfer. `board::initSerial()` now
-  sets a 4096-byte buffer before `Serial.begin()`, so boot output never waits
-  for a host. A host that opens the port later does not receive the boot
-  output; `result` reports the boot `init` outcome. The write timeout is
-  unchanged. The ESP32-S2 and ESP-IDF
-  consoles do not wait for a host and are unchanged. Example-only.
+  host reads the USB Serial/JTAG console. With the 256-byte default HWCDC
+  transmit buffer full, arduino-esp32 3.3.x made each write wait up to 2 s,
+  and the boot `init` ended `TIMED_OUT` after one transfer.
+  `board::initSerial()` now sets a 4096-byte buffer before `Serial.begin()`,
+  so boot output never waits for a host. A host that opens the port later
+  does not receive the boot output; `result` reports the boot `init` outcome.
+  The write timeout is unchanged. The ESP32-S2 and ESP-IDF consoles do not
+  wait for a host and are unchanged. Example-only.
 - Reject incomplete or contradictory HIL batch, chip identity, and firmware
   provenance evidence, and bound host receive/transcript memory with visible
   failure when exhausted.
@@ -150,7 +179,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stop recompiling the framework on every PlatformIO build: `generate_version.py`
   also runs as a `post:` script and adds the build time and commit to project
   sources only.
-
 - The HIL runner no longer ends long soaks at 128 MiB of transcript. With
   `--raw-transcript-out` it streams the raw transcript up to 2 GiB
   (`MAX_TRANSCRIPT_BYTES`); a 24-hour sensor soak at the default cadence
@@ -160,17 +188,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whole run. The raw file is no longer rewritten from memory, Markdown embeds
   a transcript only up to 1 MiB, and a soak stopped by a capture limit, file
   error or interrupt records its complete cycles instead of reporting that it
-  did not start. Without `--raw-transcript-out` the 128 MiB limit remains.
+  did not start. The JSON `transcript_capture` field records whether the
+  transcript was streamed, the limits, and whether the in-memory copy is
+  complete. Without `--raw-transcript-out` the 128 MiB limit remains.
 
 ### Changed
 
-- Hardware evidence under `docs/reports/` is now short Markdown reports only.
-  The 2026-08-04 raw transcripts and runner JSON were replaced by reports
-  that keep their facts, byte counts and SHA-256 and name the commit from
-  which the raw files can be recovered. New reports cover the 2026-12-04 and
-  2026-12-05 ESP32-S3 + LDC1612 runs, including the 12-hour soak, and
-  `docs/HIL_VALIDATION.md` describes the current evidence per fixture.
-- Unified author, copyright and contact metadata: THYMOS Solution s.r.o., Jan Havelka, info@thymos.cz.
+- Hardware evidence under `docs/reports/` is now short Markdown reports only;
+  raw runner JSON and serial transcripts are kept outside the tree. The
+  2026-08-04 raw transcripts and runner JSON were replaced by reports that
+  keep their facts, byte counts and SHA-256 and name the commit from which
+  the raw files can be recovered. New reports cover the 2026-12-04,
+  2026-12-05 and 2026-12-07 ESP32-S3 + LDC1612 runs, including the 12-hour
+  soak and the `1992a80` gates on the Arduino and native ESP-IDF examples,
+  and `docs/HIL_VALIDATION.md` describes the current evidence per fixture.
+- Unified author, copyright and contact metadata: THYMOS Solution s.r.o.,
+  Jan Havelka, info@thymos.cz. `library.json` now names the GitHub repository
+  as its homepage.
 
 ## [3.2.0] - 2026-09-09
 
@@ -540,6 +574,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.0.0] - 2026-07-01
 
 ### Added
+
 - Dirty/sync-needed partial hardware-state contract with `Err::CONFIG_DIRTY`,
   `hardwareConfigDirty()`, `hardwareConfigDirtyError()`, `syncConfig()`, and
   dirty-state fields in `SettingsSnapshot`.
@@ -580,6 +615,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bringup CLI commands covering the runtime configuration surface, identity readback, reinitialization aliases, and timing calculations.
 
 ### Changed
+
 - `LDC1614` copy and move construction/assignment are deleted to avoid implicit
   duplication of non-owning transport callbacks and cached device state.
 - `sampleTimestampMs()` may return `0` for a valid cached sample; use
@@ -627,6 +663,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `include/` and `src/`.
 
 ### Fixed
+
 - Blocking timing/freshness helpers validate clock callbacks before polling,
   preserve data-ready/status failures, and expose fresh unread conversions
   explicitly.
@@ -637,6 +674,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recovery identity mismatches now update health counters/state instead of returning a semantic failure with a healthy driver state.
 
 ### Validation limits
+
 - Local pure ESP-IDF builds require `idf.py` or CI logs and must not be inferred
   from PlatformIO Arduino builds.
 - ESP32-S2 no-sensor HIL logs under `docs/reports/` validate LDC1614 identity,
@@ -649,6 +687,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.0] - 2026-04-05
 
 ### Added
+
 - Initial release of the LDC1614/LDC1612 driver library.
 - Complete register map in `CommandTable.h` with all addresses, bit masks, field values, and per-channel address helpers.
 - `Status` struct with error codes including `SENSOR_ERROR` for device-reported faults.
@@ -673,6 +712,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `getSettings()` snapshot coverage in the public API and README.
 
 ### Changed
+
 - README and bringup example documentation now describe `resetAndReapply()`, raw `readRegister16()` / `writeRegister16()` access, and the full `examples/common/` helper set.
 - CLI help now marks raw register writes as diagnostic/service operations that can desynchronize cached config until reinitialization.
 

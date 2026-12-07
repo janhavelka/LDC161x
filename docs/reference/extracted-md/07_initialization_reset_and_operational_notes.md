@@ -8,7 +8,12 @@
    presence and expected silicon.
 4. Keep the device in sleep while programming channel timing, dividers,
    `ERROR_CONFIG`, `MUX_CONFIG`, and `DRIVE_CURRENTx`.
-5. Clear sleep by writing `CONFIG.SLEEP_MODE_EN = 0` after configuration.
+5. Clear sleep by writing `CONFIG.SLEEP_MODE_EN = 0` after configuration. If
+   the device converted before this sleep, `UNREADCONVx` can still be set
+   (bench; see `06_modes_interrupts_status_and_faults.md`). Read each
+   `DATAx_MSB`/`DATAx_LSB` pair while still asleep so that step 6 does not
+   take the sleep-cleared zeros for new results. The driver's `startWake()`
+   job does this.
 6. Read `STATUS` and `DATAx_MSB`/`DATAx_LSB` according to the selected mode and
    interrupt policy.
 
@@ -17,11 +22,11 @@ Sources: datasheet, pp. 12-15, 25-31, 38, 49-51.
 ## Reset Behavior
 
 Writing `RESET_DEV.RESET_DEV` resets the device. Any active conversion stops
-and registers return to their reset values. Source: datasheet, pp. 13, 31.
+and registers return to their reset values. Source: datasheet, pp. 12, 31.
 
 Entering shutdown with `SD` high also stops conversions, clears error state,
 deasserts `INTB`, returns registers to defaults, and disables I2C access until
-`SD` returns low. Source: datasheet, p. 13.
+`SD` returns low. Source: datasheet, p. 12.
 
 ## Clock Configuration
 

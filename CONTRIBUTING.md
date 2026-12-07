@@ -7,9 +7,28 @@ Thank you for considering contributing to this project!
 1. Fork the repository
 2. Create a feature branch: `git checkout -b feature/my-feature`
 3. Make your changes
-4. Run the [validation checklist](docs/VALIDATION_STATUS.md)
+4. Run the [local checks](#local-checks)
 5. Commit with a clear, imperative message: `git commit -m "Add X"`
 6. Push and open a Pull Request
+
+## Local checks
+
+Run the
+[required software checks](docs/VALIDATION_STATUS.md#required-software-checks)
+from the repository root with Python 3.11 and the tools pinned in
+`requirements-dev.txt`. That list is the single copy. CI
+(`.github/workflows/ci.yml`) runs the same checks, except `git diff --check`,
+on every push and pull request to `main`.
+
+- On Windows, run PlatformIO only through `.\scripts\pio.cmd`; do not install a
+  second PlatformIO Core for this repository. On Linux or macOS, use `pio`.
+- CI also builds `examples/esp_idf/basic` for ESP32-S2 and ESP32-S3 with the
+  ESP-IDF version pinned in the workflow. To build it locally, use a checkout
+  directory named `LDC161x` and follow
+  [the local build notes](docs/IDF_PORT.md#building-the-native-example).
+- `doxygen Doxyfile` treats warnings as errors.
+- `python tools/check_repository_hygiene.py` requires every local Markdown link
+  to resolve and rejects generated output such as `docs/doxygen/`.
 
 ## Guidelines
 
@@ -21,7 +40,7 @@ Thank you for considering contributing to this project!
 
 ### Commits
 - Write a short imperative subject naming the change, matching the existing
-  history (for example `Expand diagnostics and harden I2C recovery evidence`).
+  history (for example `Read each DATA MSB/LSB pair in the wake drain`).
   No commit-message format is enforced by CI.
 - [Conventional Commits](https://www.conventionalcommits.org/) prefixes
   (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`) are accepted but
@@ -37,15 +56,8 @@ Thank you for considering contributing to this project!
 
 - Keep public API comments, README examples, integration guides, and the
   changelog consistent in the same change.
-- Run `doxygen Doxyfile`; warnings are errors.
-- Run `python tools/check_repository_hygiene.py`; local documentation links,
-  including those in the HIL reports, must resolve, and any runner JSON placed
-  under `docs/reports/` must reference a tracked raw transcript with matching
-  size and SHA-256.
 - Do not edit or commit `docs/doxygen/`. It is generated output.
 - Keep hardware and CI claims evidence-based. A build or dry run is not HIL.
-- On Windows, run PlatformIO only through `.\scripts\pio.cmd`; do not install a
-  second PlatformIO Core for this repository.
 - Update both diagnostic CLI implementations, the host CLI manifest, behavioral
   tests, and HIL parser together when the command or output contract changes.
 - The per-class transfer maxima (13/23, 15/25, 16/26, wake 5/9, and `2 + 2N`
@@ -60,9 +72,9 @@ Thank you for considering contributing to this project!
   runner JSON and transcript outside the repository tree.
 - Retained HIL counts (matrix command totals, soak duration/cycles/commands)
   are restated in `README.md`, `docs/VALIDATION_STATUS.md`,
-  `docs/HIL_VALIDATION.md`, `docs/reports/README.md`, and the released
-  `CHANGELOG.md` entry. Update every current copy in the same change; never
-  leave one describing a superseded run.
+  `docs/HIL_VALIDATION.md`, `docs/reports/README.md`, and any released
+  `CHANGELOG.md` entry that quotes them. Update every current copy in the same
+  change; never leave one describing a superseded run.
 - Maintainers follow [the release procedure](https://github.com/janhavelka/LDC161x/blob/main/docs/RELEASING.md) and create a
   new annotated tag only after the exact release commit passes CI.
 

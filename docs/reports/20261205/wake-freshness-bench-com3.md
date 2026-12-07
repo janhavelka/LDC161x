@@ -2,7 +2,7 @@
 
 Manual CLI transcripts on the F2 board on COM3 (LDC1612 at `0x2A`, CH0 and
 CH1 coils, 24 MHz CLKIN, 400 kHz; [fixtures](../README.md#fixtures)), taken on
-2026-12-05 for promptset item 01. Captured with a temporary host script that
+2026-12-05. Captured with a temporary host script that
 sends one CLI command at a time; not runner output. The transcripts have no
 host timestamps; device times come from `completed_ms`.
 

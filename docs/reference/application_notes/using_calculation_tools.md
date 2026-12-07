@@ -45,4 +45,4 @@ Converts between:
 - **Q** — quality factor
 
 ## Relevance to LDC1614 Implementation
-The LDC161x/LDC131x-specific tabs (Sensor Configuration, Current Consumption Estimator, Sample Rate Calculator) are directly applicable to LDC1614 designs. The Sensor Configuration tab calculates IDRIVE register values. The Sample Rate Calculator determines achievable conversion rates given RCOUNT and SETTLECOUNT settings. Use the Quick L/C/f Calculator to verify sensor frequency is within the LDC1614's valid range (1 kHz – 10 MHz for full accuracy mode) when selecting sensor capacitor values.
+The LDC161x/LDC131x-specific tabs (Sensor Configuration, Current Consumption Estimator, Sample Rate Calculator) are directly applicable to LDC1614 designs. The Sensor Configuration tab calculates IDRIVE register values. The Sample Rate Calculator determines achievable conversion rates given RCOUNT and SETTLECOUNT settings. Use the Quick L/C/f Calculator to verify sensor frequency is within the LDC1614's sensor resonance frequency range (1 kHz – 10 MHz over -40 °C to +125 °C, datasheet SNOSCY9A p. 6) when selecting sensor capacitor values.

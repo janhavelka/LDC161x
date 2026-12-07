@@ -8,9 +8,13 @@ contract checks keep both implementations aligned.
 
 ## Build and first checks
 
-Use an ESP-IDF 6.0 or newer development shell; CI pins the exact maintained
-version in `.github/workflows/ci.yml`. Set the pins and `makeDefaultConfig()` in
-`main/main.cpp` for the board and sensors. From this example directory:
+Use an ESP-IDF 6.0 or newer development shell; CI builds this example with
+ESP-IDF v6.0.2, pinned in `.github/workflows/ci.yml`. The example adds the
+repository root as a component, and ESP-IDF names that component after its
+directory, so the checkout directory must be named `LDC161x`; otherwise
+configuration fails with `Failed to resolve component 'LDC161x'`. Set the pins
+and `makeDefaultConfig()` in `main/main.cpp` for the board and sensors. From
+this example directory:
 
 ```sh
 idf.py set-target esp32s3
@@ -24,8 +28,10 @@ Building alone does not flash hardware. With a prepared fixture, run
 
 Capture `version`, `cfg`, `probe`, `init`, `verify`, and `wake`, and require a
 successful result from each. Initialization and apply leave the chip asleep;
-`verify` performs register readback and `wake` starts conversion. Use
-`samplerate 0 10` only with a characterized channel 0 sensor. The
+`verify` performs register readback. `wake` is a scheduled job that drains the
+stale unread flags and starts conversion, or prints `wake already_active=1`
+when the chip is already converting. Use `samplerate 0 10` only with a
+characterized channel 0 sensor. The
 [HIL guide](../../../docs/HIL_VALIDATION.md) covers the no-sensor procedure and
 requires the exact firmware-reported IDF version for the `idf` runner profile.
 
@@ -55,9 +61,8 @@ idf.py -B build-likal -D IDF_TARGET=esp32s3 -D SDKCONFIG=build-likal/sdkconfig \
 Then run the HIL runner with `--profile idf --channel-count 2
 --expected-target esp32s3 --expected-idf-version <version reported by
 version>` and the flashed commit, as described in the
-[HIL guide](../../../docs/HIL_VALIDATION.md). Build from a clean Git checkout
-whose directory is named `LDC161x` so the firmware reports
-`firmware_status=clean`; see the
+[HIL guide](../../../docs/HIL_VALIDATION.md). Build from a clean checkout so
+the firmware reports `firmware_status=clean`; see the
 [local build notes](../../../docs/IDF_PORT.md#building-the-native-example).
 
 ## Command surface
@@ -100,6 +105,13 @@ multi-step CLI sessions advance one direct transfer or one core poll per pass.
 No CLI path retries a physical transfer, allocates heap state, waits for a
 device operation, or hides an ambiguous hardware effect.
 
+Each pass ends with `vTaskDelay(1)`, so jobs advance by one transfer per
+FreeRTOS tick (10 ms at the default 100 Hz tick). This is diagnostic pacing,
+not an acquisition cadence. With the Likal head profile, an acquisition's
+STATUS-after read comes more than one 8.7 ms sequential frame after its DATA
+read, so its samples report `newer_pending=1`. That flag means a newer
+conversion completed after the coherent read; it is not a fault.
+
 Console writes do not wait for a host, so the boot `init` succeeds whether or
 not a host has the port open. The default configuration prints to UART0, whose
 writes are paced only by the 115200 baud rate. On ESP32-S3, ESP-IDF also copies
@@ -107,8 +119,9 @@ output to the USB Serial/JTAG port; when the port's FIFO has accepted no byte
 for 50 ms, ESP-IDF discards output until a host reads again. With
 `sdkconfig.defaults.usb_serial_jtag`, the installed USB Serial/JTAG driver
 likewise waits at most about 50 ms for a host to take each byte before it
-drops output. The Arduino example needs a larger HWCDC transmit buffer for the
-same guarantee; see [its README](../../01_basic_bringup_cli/README.md).
+drops output, and the example flushes each prompt so that a host waiting for
+it does not stall. The Arduino example needs a larger HWCDC transmit buffer
+for the same guarantee; see [its README](../../01_basic_bringup_cli/README.md).
 
 One `PromptAction` owns the terminal prompt. Immediate commands print one
 prompt on return; asynchronous work defers it until the exact operation ID,
@@ -151,11 +164,17 @@ and sessions.
 ## Scope and evidence
 
 This is diagnostic firmware, not a production bus manager. Internal pull-ups
-and the example sensor profile are bring-up conveniences. No sensor, INTB, SD,
-address-strap, fault-injection, drive-tuning, timing, or soak result is claimed
-without a transcript from the exact fixture. Firmware prints its embedded Git
-revision and dirty/clean status; HIL acceptance must match those target-reported
-facts, not only the host checkout.
+and the example sensor profile are bring-up conveniences. Firmware prints its
+embedded Git revision and dirty/clean status; HIL acceptance must match those
+target-reported facts, not only the host checkout.
+
+This example has one HIL runner record: on fixture F2 (ESP32-S3, LDC1612 at
+`0x2A`, coils on CH0 and CH1, both opt-in defaults files), clean `1992a80`
+built with ESP-IDF v6.0.1 passed the sensor HIL gate and a one-hour CH0 soak.
+It does not cover ESP-IDF v6.0.2, ESP32-S2, a UART console, LDC1614, `0x2B`,
+INTB, SD, or owner `busrecover`. The 2026-12-07 wake LSB bench record also
+used this example. See the
+[report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
 
 Build folders (`build*/`), generated `sdkconfig` files, `managed_components/`
 and `dependencies.lock` are ignored repository-wide, so a build does not make

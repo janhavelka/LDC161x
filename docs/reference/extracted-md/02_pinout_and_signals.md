@@ -19,7 +19,7 @@ Source: datasheet, p. 4.
 | `CLKIN` | External reference clock input. Tie to GND when the internal oscillator is used. Source: datasheet, p. 4. | `CONFIG.REF_CLK_SRC` selects internal vs external reference source. |
 | `ADDR` | I2C address select: low = `0x2A`, high = `0x2B`; do not float. Source: datasheet, pp. 4, 13. | Address may be changed while the device is in shutdown. |
 | `INTB` | Push-pull configurable interrupt output; no pullup required. Source: datasheet, p. 4. | Asserted by enabled status events unless `CONFIG.INTB_DIS` disables it. |
-| `SD` | Shutdown input: low = normal/sleep register access, high = shutdown; do not float. Source: datasheet, pp. 4, 13. | I2C is unavailable in shutdown. |
+| `SD` | Shutdown input: low = normal/sleep register access, high = shutdown; do not float. Source: datasheet, pp. 4, 12. | I2C is unavailable in shutdown. |
 | `VDD` | 2.7 V to 3.6 V supply range. Source: datasheet, pp. 5, 10. | Place bypassing close to VDD/GND. |
 | `GND` | Device ground. Source: datasheet, p. 4. | Must always be connected; DAP is not a substitute. |
 
@@ -46,6 +46,6 @@ pp. 5, 42-44.
   selected event. Source: datasheet, pp. 25-28, 47.
 - `SD` high enters the lowest-power shutdown state, clears active conversion and
   error state, returns registers to default values, and prevents I2C access.
-  Source: datasheet, p. 13.
+  Source: datasheet, p. 12.
 - Sleep mode is not the same as shutdown: sleep keeps I2C active, retains
   configuration, and stops conversions. Source: datasheet, p. 12.

@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 FORBIDDEN_PREFIXES = ("docs/doxygen/",)
 FORBIDDEN_DIRECTORIES = ("prompts",)
-# Maintained implementation promptsets live here, as in the sibling libraries.
+# Active implementation promptsets live here, as in the sibling libraries.
+# Finished promptsets are removed and stay available through Git history.
 ALLOWED_PROMPT_PREFIXES = ("docs/prompts/",)
 FORBIDDEN_SUFFIXES = (".runner.md",)
 

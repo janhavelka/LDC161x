@@ -74,7 +74,8 @@ test/                    - Native unit tests
 tools/                   - Repo-local contract checkers and HIL host tooling
 scripts/                 - PlatformIO wrapper and version generator
 docs/                    - Integration guides, references, retained evidence
-  prompts/               - Repository-only implementation promptsets
+  prompts/               - Repository-only active promptsets; removed when finished
+  reports/               - Short Markdown HIL/bench reports; raw files stay outside
 platformio.ini
 library.json
 CMakeLists.txt           - ESP-IDF component build
