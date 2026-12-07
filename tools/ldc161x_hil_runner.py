@@ -1743,8 +1743,8 @@ def command_semantic_failure(
                 return "successful acquisition result is internally inconsistent"
             return None
         if kind == "WAKE":
-            # One DATAx_MSB drain per physical channel, then the CONFIG write.
-            if (maximum not in (3, 5) or effects != 0x03 or
+            # A DATAx_MSB/DATAx_LSB drain pair per physical channel, then CONFIG.
+            if (maximum not in (5, 9) or effects != 0x03 or
                     effect_names != "READ_SIDE_EFFECTS|PARTIAL_WRITE" or
                     phase != "WRITE_FINAL_CONFIG" or register != 0x1A or
                     channel != 255):

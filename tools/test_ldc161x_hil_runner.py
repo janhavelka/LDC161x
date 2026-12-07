@@ -498,7 +498,7 @@ class ClassifierTests(unittest.TestCase):
             "CLI scheduled: command=wake session=0 operation=9 deadline_ms=2100 mask=0x00\n"
             "Operation result: operation=9 kind=WAKE outcome=SUCCESS effects=0x03 "
             "effects_names=READ_SIDE_EFFECTS|PARTIAL_WRITE revision=1 completed_ms=101 "
-            "phase=WRITE_FINAL_CONFIG reg=0x1A channel=255 transfers=3 maximum=3 "
+            "phase=WRITE_FINAL_CONFIG reg=0x1A channel=255 transfers=5 maximum=5 "
             "code=0 detail=0 msg=OK\n"
             "CLI result: command=wake session=0 outcome=SUCCESS code=0\n> "
         )
@@ -535,15 +535,15 @@ class ClassifierTests(unittest.TestCase):
                 "code=0 detail=0 msg=OK\n> "
             )
 
-        for maximum in (3, 5):
+        for maximum in (5, 9):
             with self.subTest(maximum=maximum):
                 output = wake_result(maximum, "0x03", "READ_SIDE_EFFECTS|PARTIAL_WRITE",
                                      "WRITE_FINAL_CONFIG")
                 self.assertEqual("PASS", runner.classify_command("result", output, False)[0])
         inconsistent = (
-            wake_result(4, "0x03", "READ_SIDE_EFFECTS|PARTIAL_WRITE", "WRITE_FINAL_CONFIG"),
-            wake_result(3, "0x02", "PARTIAL_WRITE", "WRITE_FINAL_CONFIG"),
-            wake_result(3, "0x03", "READ_SIDE_EFFECTS|PARTIAL_WRITE", "DRAIN_STALE_DATA"),
+            wake_result(3, "0x03", "READ_SIDE_EFFECTS|PARTIAL_WRITE", "WRITE_FINAL_CONFIG"),
+            wake_result(5, "0x02", "PARTIAL_WRITE", "WRITE_FINAL_CONFIG"),
+            wake_result(5, "0x03", "READ_SIDE_EFFECTS|PARTIAL_WRITE", "DRAIN_STALE_DATA"),
         )
         for output in inconsistent:
             with self.subTest(output=output):

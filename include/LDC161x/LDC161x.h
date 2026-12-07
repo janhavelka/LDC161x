@@ -50,7 +50,7 @@ enum class JobPhase : uint8_t {
   READ_DATA_MSB,       ///< Read DATAx_MSB and latch its LSB shadow.
   READ_DATA_LSB,       ///< Read the corresponding DATAx_LSB shadow.
   READ_STATUS_AFTER,   ///< Capture STATUS after DATA readout.
-  DRAIN_STALE_DATA,    ///< Read DATAx_MSB while asleep to clear UNREADCONVx.
+  DRAIN_STALE_DATA,    ///< Read DATAx_MSB/LSB while asleep to clear UNREADCONVx.
 };
 
 /// @brief Terminal classification independent of detailed Status.
@@ -416,11 +416,14 @@ class LDC161x {
 
   /// Leave sleep mode so that the first acquisition reports only conversions
   /// completed after wake. While the chip is still asleep, the job reads
-  /// DATAx_MSB of every physical channel (CH0..CH1 on LDC1612, CH0..CH3 on
-  /// LDC1614). Each read clears that channel's UNREADCONVx flag, which sleep
-  /// leaves set; the values read are the zeros left by sleep and are
-  /// discarded. A final CONFIG write then starts conversions. Maximum: 3
-  /// LDC1612 or 5 LDC1614 transfers. Requires APPLIED_SLEEPING; success
+  /// DATAx_MSB and then DATAx_LSB of every physical channel (CH0..CH1 on
+  /// LDC1612, CH0..CH3 on LDC1614). The MSB read clears that channel's
+  /// UNREADCONVx flag, which sleep leaves set; the LSB read completes the
+  /// coherent pair. On an LDC1612 an MSB read without its LSB read left the
+  /// first post-wake sample read after a later conversion with DATAx_LSB =
+  /// 0x0000. The values read are the zeros left by sleep and are discarded. A
+  /// final CONFIG write then starts conversions. Maximum: 5 LDC1612 or 9
+  /// LDC1614 transfers. Requires APPLIED_SLEEPING; success
   /// leaves APPLIED_ACTIVE. A failed, cancelled or expired drain leaves the
   /// chip asleep and trusted. An ambiguous CONFIG write failure leaves DIRTY
   /// with ConfigFault provenance. The job does not wait for a conversion:

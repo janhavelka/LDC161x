@@ -308,9 +308,10 @@ Status runWake(LDC161x::LDC161x& driver, OperationId operationId = 0xA11EU) {
   return terminal;
 }
 
+// One DATAx_MSB/DATAx_LSB pair per physical channel, then the CONFIG write.
 uint8_t wakeTransfers(DeviceVariant variant) {
   return static_cast<uint8_t>(
-      (variant == DeviceVariant::LDC1614 ? 4U : 2U) + 1U);
+      2U * (variant == DeviceVariant::LDC1614 ? 4U : 2U) + 1U);
 }
 
 void initialize(LDC161x::LDC161x& driver, FakeLdc161xDevice& fake,
@@ -2359,11 +2360,14 @@ void test_wake_drains_stale_unread_before_waking_for_both_variants() {
     TEST_ASSERT_TRUE(driver.poll(NOW_MS, 0U).inProgress());
     TEST_ASSERT_EQUAL_UINT16(0U, fake.transferCalls);
     for (uint8_t transfer = 0; transfer < wakeTransfers(variant); ++transfer) {
-      const bool drain = transfer < channelCount;
+      const bool drain = transfer < 2U * channelCount;
+      const uint8_t drainChannel = static_cast<uint8_t>(transfer / 2U);
+      const uint8_t drainReg = (transfer % 2U) == 0U
+                                   ? cmd::regDataMsb(drainChannel)
+                                   : cmd::regDataLsb(drainChannel);
       const ExpectedStage expected =
-          drain ? ExpectedStage{JobPhase::DRAIN_STALE_DATA,
-                                cmd::regDataMsb(transfer),
-                                static_cast<Channel>(transfer)}
+          drain ? ExpectedStage{JobPhase::DRAIN_STALE_DATA, drainReg,
+                                static_cast<Channel>(drainChannel)}
                 : ExpectedStage{JobPhase::WRITE_FINAL_CONFIG, cmd::REG_CONFIG,
                                 Channel::NONE};
       assertStage(expected, driver.jobProgress());
@@ -2379,11 +2383,15 @@ void test_wake_drains_stale_unread_before_waking_for_both_variants() {
             static_cast<uint8_t>(FakeLdc161xDevice::TransferKind::READ),
             static_cast<uint8_t>(logged.kind));
         // The chip is asleep: DATA reads as zero and only its flag clears.
+        // Each MSB read clears one channel's flag; its LSB read completes the
+        // pair and leaves no LSB pending.
         TEST_ASSERT_EQUAL_HEX16(0U, logged.value);
         TEST_ASSERT_EQUAL_HEX8(
             static_cast<uint8_t>(((1U << channelCount) - 1U) &
-                                 ~((1U << (transfer + 1U)) - 1U)),
+                                 ~((1U << (drainChannel + 1U)) - 1U)),
             fake.unreadMask);
+        TEST_ASSERT_EQUAL((transfer % 2U) == 0U,
+                          fake.lsbPending[drainChannel]);
       } else {
         TEST_ASSERT_TRUE(status.ok());
         TEST_ASSERT_EQUAL_UINT8(
@@ -2435,6 +2443,37 @@ void test_wake_drains_stale_unread_before_waking_for_both_variants() {
   }
 }
 
+void test_wake_drain_pairs_keep_the_low_word_of_later_samples() {
+  // Bench model (see FakeLdc161xDevice): an MSB read without its LSB read,
+  // followed by conversions that overwrite an unread result, clears the LSB.
+  FakeLdc161xDevice msbOnly;
+  msbOnly.injectConversion(0U, 0x00200000U);
+  (void)directRead(msbOnly, cmd::REG_DATA0_MSB);
+  msbOnly.injectConversion(0U, 0x0021ABCDU);
+  msbOnly.injectConversion(0U, 0x0021ABCEU);
+  TEST_ASSERT_EQUAL_HEX16(0x0021U, directRead(msbOnly, cmd::REG_DATA0_MSB));
+  TEST_ASSERT_EQUAL_HEX16(0x0000U, directRead(msbOnly, cmd::REG_DATA0_LSB));
+
+  // The wake job reads each pair, so samples taken after several unread
+  // conversions keep their low word.
+  FakeLdc161xDevice fake;
+  LDC161x::LDC161x driver;
+  Config config = makeConfig(fake, DeviceVariant::LDC1612, true);
+  initializeAndWake(driver, fake, config);
+  sleepWithStaleUnread(driver, fake, 2U);
+  TEST_ASSERT_TRUE(runWake(driver, 0xB0B0U).ok());
+  TEST_ASSERT_FALSE(fake.lsbPending[0]);
+  TEST_ASSERT_FALSE(fake.lsbPending[1]);
+  for (uint8_t conversion = 0; conversion < 3U; ++conversion) {
+    fake.injectConversion(0U, 0x0021ABC0U + conversion);
+    fake.injectConversion(1U, 0x0022ABC0U + conversion);
+  }
+  const OperationResult result = acquire(driver, config.channels, 0xB0B1U);
+  TEST_ASSERT_EQUAL_HEX32(0x0021ABC2U, result.sampleBatch.channel[0].rawCount28);
+  TEST_ASSERT_EQUAL_HEX32(0x0022ABC2U, result.sampleBatch.channel[1].rawCount28);
+  TEST_ASSERT_EQUAL_HEX8(0x03U, result.sampleBatch.validChannels.bits);
+}
+
 void test_wake_start_rules_failures_cancel_and_deadline_leave_chip_asleep() {
   FakeLdc161xDevice fake;
   LDC161x::LDC161x driver;
@@ -2462,7 +2501,7 @@ void test_wake_start_rules_failures_cancel_and_deadline_leave_chip_asleep() {
 
   // A failed drain read stops before the CONFIG write: the chip stays asleep
   // and trusted, with no configuration fault.
-  for (uint8_t failAt = 1U; failAt <= 2U; ++failAt) {
+  for (uint8_t failAt = 1U; failAt <= 4U; ++failAt) {
     sleepWithStaleUnread(driver, fake, 2U);
     const uint16_t sleepingConfig = fake.reg[cmd::REG_CONFIG];
     fake.failOnTransfer(failAt, Status::Error(Err::I2C_TIMEOUT, "drain", -9));
@@ -3343,6 +3382,7 @@ int main() {
   RUN_TEST(test_sample_quality_endpoints_watchdog_amplitude_and_status_zero_count);
   RUN_TEST(test_sleep_keeps_unread_flag_and_wake_drains_stale_zero);
   RUN_TEST(test_wake_drains_stale_unread_before_waking_for_both_variants);
+  RUN_TEST(test_wake_drain_pairs_keep_the_low_word_of_later_samples);
   RUN_TEST(test_wake_start_rules_failures_cancel_and_deadline_leave_chip_asleep);
   RUN_TEST(test_identity_fence_survives_raw_writes_reset_failures_and_cancellation);
   RUN_TEST(test_ldc1612_binding_rejects_ldc1614_only_registers_and_masks);

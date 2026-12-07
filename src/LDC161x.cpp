@@ -507,9 +507,10 @@ Status LDC161x::startWake(OperationId operationId, uint64_t deadlineMs) {
     return Status::Error(Err::CONFIG_DIRTY,
                          "Applied configuration is not trusted");
   }
-  // One DATAx_MSB read per physical channel, then the CONFIG write.
+  // A DATAx_MSB/DATAx_LSB read pair per physical channel, then the CONFIG
+  // write.
   return _startJob(JobKind::WAKE, ChannelMask{}, operationId, deadlineMs,
-                   static_cast<uint8_t>(_configuredChannelCount() + 1U));
+                   static_cast<uint8_t>(2U * _configuredChannelCount() + 1U));
 }
 
 Status LDC161x::_startJob(JobKind kind, ChannelMask channels,
@@ -904,19 +905,26 @@ Status LDC161x::_pollAcquire(uint64_t nowMs,
 
 Status LDC161x::_pollWake(uint64_t nowMs, uint8_t& remainingTransfers,
                           uint32_t transferTimeoutMs) {
-  const uint8_t channelCount = _configuredChannelCount();
+  const uint8_t drainReads = static_cast<uint8_t>(2U * _configuredChannelCount());
+  // Drain register for an even/odd step: DATAx_MSB, then DATAx_LSB of channel x.
+  const auto drainRegister = [](uint8_t step) {
+    const uint8_t index = static_cast<uint8_t>(step / 2U);
+    return (step % 2U) == 0U ? cmd::regDataMsb(index) : cmd::regDataLsb(index);
+  };
   while (_progress.active && remainingTransfers > 0U) {
-    if (_jobStep < channelCount) {
+    if (_jobStep < drainReads) {
       // Sleep cleared DATA but left UNREADCONVx set. A DATAx_MSB read clears
       // the flag; the chip is asleep, so no new conversion can set it again
-      // before the CONFIG write below.
-      const uint8_t index = _jobStep;
+      // before the CONFIG write below. The matching DATAx_LSB read completes
+      // the pair: on an LDC1612 bench, an MSB read without its LSB read here
+      // made the first post-wake sample read after a later conversion return
+      // DATAx_LSB = 0x0000.
+      const uint8_t reg = drainRegister(_jobStep);
       _progress.phase = JobPhase::DRAIN_STALE_DATA;
-      _progress.registerAddress = cmd::regDataMsb(index);
-      _progress.channel = static_cast<Channel>(index);
+      _progress.registerAddress = reg;
+      _progress.channel = static_cast<Channel>(_jobStep / 2U);
       uint16_t discarded = 0;
-      Status status = _readRegister(cmd::regDataMsb(index), discarded,
-                                    transferTimeoutMs);
+      Status status = _readRegister(reg, discarded, transferTimeoutMs);
       --remainingTransfers;
       ++_progress.completedTransfers;
       if (!status.ok()) {
@@ -927,13 +935,13 @@ Status LDC161x::_pollWake(uint64_t nowMs, uint8_t& remainingTransfers,
       }
       _progress.effects |= effectFlag(EffectFlag::READ_SIDE_EFFECTS);
       ++_jobStep;
-      const bool moreDrain = _jobStep < channelCount;
+      const bool moreDrain = _jobStep < drainReads;
       _progress.phase =
           moreDrain ? JobPhase::DRAIN_STALE_DATA : JobPhase::WRITE_FINAL_CONFIG;
       _progress.registerAddress =
-          moreDrain ? cmd::regDataMsb(_jobStep) : cmd::REG_CONFIG;
+          moreDrain ? drainRegister(_jobStep) : cmd::REG_CONFIG;
       _progress.channel =
-          moreDrain ? static_cast<Channel>(_jobStep) : Channel::NONE;
+          moreDrain ? static_cast<Channel>(_jobStep / 2U) : Channel::NONE;
       continue;
     }
 
