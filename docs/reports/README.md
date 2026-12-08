@@ -44,6 +44,7 @@ one-hour soak on COM3; the 2026-12-07 wake LSB bench also used that example.
 | 2026-12-07 | F2, COM3 | `c8ceed1` clean, ESP-IDF v6.0.1 | [Post-wake DATA_LSB `0x0000`: cause](20261207/wake-lsb-latch-bench-com3.md) | Bench record |
 | 2026-12-07 | F2, COM3 | `1992a80` clean, ESP-IDF v6.0.1 | [Native ESP-IDF sensor gate and one-hour soak](20261207/sensor-soak-1h-idf-1992a80-com3.md) | `PASS` 84/84, 1,479 cycles |
 | 2026-12-07 | F2, COM3 | `1992a80` clean | [Sensor HIL gate, Arduino example](20261207/sensor-hil-arduino-1992a80-com3.md) | `PASS` 82/82 |
+| 2026-12-08 | F2, COM3 | `a024e67` clean | [Lifecycle command matrix, Arduino example](20261208/lifecycle-matrix-arduino-a024e67-com3.md) | `PASS` 97/97 |
 
 `1992a80` is the most recent firmware with hardware evidence, with both the
 Arduino and the native ESP-IDF example. The F1 runs used library 3.1.0 and do
