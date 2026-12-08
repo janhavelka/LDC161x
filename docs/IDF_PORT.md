@@ -196,12 +196,16 @@ bench profile.
 
 ```sh
 python tools/ldc161x_hil_runner.py --profile idf --port COMx \
-  --channel-count 2 --expected-target esp32s3 --expected-idf-version v6.0.1 \
+  --channel-count 2 --expected-target esp32s3 --expected-idf-version v6.0.2 \
   --expected-firmware-commit SHA --operator NAME --board BOARD \
-  --serial-dtr off --serial-rts off --include-mode-matrix \
+  --serial-dtr off --serial-rts off --startup-delay-s 8 --include-mode-matrix \
   --include-stress --include-reset-stress --include-busfreq-stress \
   --require-run --json-out hil.json --raw-transcript-out hil.serial.txt
 ```
+
+Right after a flash, the first command can arrive while the board is still
+starting; on 2026-12-08, with a 4 s startup delay, `help` stalled and failed.
+An 8 s delay avoided it.
 
 ### If transactions fail at one bus speed
 
@@ -237,8 +241,11 @@ recorded in the workflow, and `idf_component.yml` declares the matching
 the component to ESP32-S2 and ESP32-S3 is an open package decision
 ([Validation status](VALIDATION_STATUS.md#open-items), R3).
 
-The native example has hardware evidence only on F2 (ESP32-S3, ESP-IDF
-v6.0.1): the `1992a80` sensor gate and one-hour soak, and a manual wake bench.
+The native example has hardware evidence only on F2 (ESP32-S3): with ESP-IDF
+v6.0.2, the `ef98803` extended sensor gate, lifecycle matrix, MCU-only reset
+and active-cancel/deadline runs ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/gates-ef98803-com3-com18.md));
+with ESP-IDF v6.0.1, the `1992a80` sensor gate and one-hour soak, and a
+manual wake bench.
 No other hardware behavior is claimed without target logs for the exact
 variant, address, clock, sensor, INTB/SD wiring, deadline/fault procedure, and
 soak configuration.

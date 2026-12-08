@@ -64,10 +64,14 @@ index, which also describes fixtures F1 and F2. The raw runner JSON and serial
 transcripts are kept outside the repository tree; each report gives their
 names and sizes and the transcript's SHA-256 digest.
 
-The latest firmware with hardware evidence is `1992a80` on F2 (ESP32-S3 with a
-Likal_coils LDC1612 head): the Arduino example passed the sensor gate 82/82,
-and the native ESP-IDF example on ESP-IDF v6.0.1 passed it 84/84 followed by a
-one-hour sensor soak. The longest soak is 12 hours with the Arduino example on
+The latest firmware with hardware evidence is `ef98803` on both F2 boards
+(ESP32-S3 with a Likal_coils LDC1612 head); it has the `v4.0.0` library and
+example code. The Arduino example on both boards and the native ESP-IDF
+example on ESP-IDF v6.0.2 passed the extended 185-command sensor gate, and
+both stacks passed the lifecycle matrix. MCU-only resets, active
+cancellation and deadline expiry were exercised on both stacks. Earlier,
+`1992a80` passed the Arduino gate 82/82 and, on ESP-IDF v6.0.1, the native
+gate 84/84 followed by a one-hour sensor soak. The longest soak is 12 hours with the Arduino example on
 `776a20c`. The F1 (ESP32-S2, LDC1614 without sensors) runs used library 3.1.0
 firmware. Later changes to clock validation and timing, identity trust,
 configuration replay, acquisition validity, wake, and diagnostic outcomes mean
@@ -79,7 +83,10 @@ that F1 does not validate current driver behavior.
 | No-reset soak | F1, clean `e4d0436`: 3,600.0 seconds, 2,926 cycles, 32,186 commands, zero failures/unknowns/resets, 32 ms worst latency | Supports bounded controller reconstruction, applied-state invalidation, full initialization/replay, identity, STATUS, and sleep/wake behavior. It is not a sensor-cadence or software-reset test. |
 | Sensor HIL gate | F2, Arduino example, clean `96399d8` (COM18), `c52444c`, `776a20c`, and `1992a80` (COM3): 82/82, 82/82, 84/84, and 82/82 commands passed at 400 kHz. Native ESP-IDF example on ESP-IDF v6.0.1, clean `1992a80` (COM3): 84/84 | Supports identity, complete replay and 13-register readback, CH0/CH1 single and sequential modes with fresh, valid, in-bounds samples, and bounded protocol, reset, and bus-frequency stress on the named ESP32-S3/LDC1612 boards. On `1992a80` the first sample after every mode-matrix wake is normal with both examples. It does not cover LDC1614, channels 2-3, `0x2B`, INTB, SD, owner `busrecover`, or measurement accuracy. |
 | Sensor soak | F2, clean `776a20c` (COM3), Arduino example: 43,200 seconds, 10,346 cycles, 51,730 commands, 103,460 accepted CH0 samples, zero failures/unknowns/resets, 0.11 s worst latency. Clean `1992a80` (COM3), native ESP-IDF example: 3,601 seconds, 1,479 cycles, 7,395 commands, 14,790 accepted CH0 samples, zero failures/unknowns/resets, 1.109 s worst latency | Supports continued identity, register readback, and fresh CH0 acquisition on one board with each example. Every native ESP-IDF sample reports `newer_pending=1` because that example advances one transfer per FreeRTOS tick. Neither is a CH1, sequential-cadence, production-scheduler, or shared-bus test. |
-| Lifecycle matrix | F2, Arduino example, clean `a024e67` (v4.0.0 library code, COM3): 97/97 commands of the `no-sensor` fixture matrix plus invalid inputs | Supports raw-write and explicit invalidation, owner `busrecover` controller rebuild on an idle bus, `end`/`bind`, idle `cancel`, and reset/reapply, each followed by identity plus replay, on the named LDC1612 board. Not active-job cancellation or recovery from a bus fault. |
+| Lifecycle matrix | F2, clean `a024e67` (COM3) and `ef98803` (COM18) with the Arduino example, and `ef98803` (COM3) with the native ESP-IDF 6.0.2 example (all v4.0.0 library code): 97/97 commands of the `no-sensor` fixture matrix plus invalid inputs each | Supports raw-write and explicit invalidation, owner `busrecover` controller rebuild on an idle bus, `end`/`bind`, idle `cancel`, and reset/reapply, each followed by identity plus replay, on the named LDC1612 board. Not active-job cancellation or recovery from a bus fault. |
+| Extended sensor gate | F2, clean `ef98803`: Arduino example on COM18 and COM3, native ESP-IDF 6.0.2 example on COM3, 185/185 each (COM3 runs after one repeat; the first attempts stopped on CLI output timing, not I2C) | Adds both-channel configuration limits, invalid inputs, a 20-sample CH0 sample-rate run and the INIT_DRIVE readout to the sensor gate, and is the first hardware run of the ESP-IDF 6.0.2 build that CI uses. |
+| MCU-only reset | F2, clean `ef98803`: 80 ESP32-S3 resets during I2C traffic with the LDC powered (40 per stack) | All 80 ended with identity, wake, samples and readback correct. On Arduino, 8 of 20 resets during back-to-back identity reads made the first boot transfer fail; one plain `init` recovered each. The native example's bus is mostly idle, so its 40 clean boots do not exclude the case. |
+| Active cancel and deadline | F2, clean `ef98803`: 175 cancel or deadline cases of initialize, apply, reset/reapply and wake on both stacks | No transfer followed any terminal result (driver attempt counter, not a bus capture), applied state matched the effects that reached the device, and `init` recovered every case. One `apply` write NACK on COM3 (1 in about 6,400 transfers) was reported with exact phase and register and left `DIRTY`. |
 | Software reset | F2: `stress_reset` 10/10 (RESET_DEV plus full replay) in each sensor gate on `96399d8`, `c52444c`, `776a20c`, and `1992a80` (Arduino and native ESP-IDF examples). F1, clean `5e3199e`: reset write succeeded; the following MANUFACTURER_ID combined read failed with raw detail `259` | Positive on the F2 LDC1612 boards. The F1 LDC1614 failure is unresolved (R2 below); it retained partial-write and dirty applied-state provenance. |
 | MCU-only upload/reboot | F1, clean `e4d0436`: a previously readable energized LDC refused the first combined read after the upload/reboot interval; a true rail cycle restored it | Qualify MCU-only reset and defined SD/power behavior on every product. The initiating electrical edge was not captured. |
 | Wire-level discriminator | F1: temporary direct reader observed ACK for `0x2A` write and pointer `0x7E`, then NACK for the repeated-start read address; all ACKs and `0x5449` returned after a rail cycle | Narrows the persistent condition but does not identify its initiating cause or provide release acceptance. |
@@ -103,16 +110,16 @@ replay remains required.
 No report covers:
 
 - LDC1614 with sensors, including acquisition on channels 2 and 3;
-- ESP32-S2 with sensors, and the native ESP-IDF example on ESP32-S2 or on
-  ESP-IDF 6.0.2;
+- ESP32-S2 with sensors, and the native ESP-IDF example on ESP32-S2;
 - address `0x2B`;
 - INTB and SD wiring;
 - unplug/replug, a stuck bus, or controlled fault injection;
 - drive-current and coil tuning;
-- MCU-only reset with the LDC powered: F1 failed it (R2), and the F2 boots
-  after chip resets did not capture the LDC rail or bus lines;
-- active cancellation timing, owner recovery from a real bus fault, or
-  shared-bus peers.
+- the bus and rail state across an MCU-only reset: F2 recovered from 80
+  resets with at most one failed transfer, F1 failed it (R2), and no run
+  captured the LDC rail or bus lines;
+- bus silence after cancellation at the wire level, owner recovery from a
+  real bus fault, or shared-bus peers.
 
 ## Open items
 

@@ -168,11 +168,13 @@ and the example sensor profile are bring-up conveniences. Firmware prints its
 embedded Git revision and dirty/clean status; HIL acceptance must match those
 target-reported facts, not only the host checkout.
 
-This example has one HIL runner record: on fixture F2 (ESP32-S3, LDC1612 at
-`0x2A`, coils on CH0 and CH1, both opt-in defaults files), clean `1992a80`
-built with ESP-IDF v6.0.1 passed the sensor HIL gate and a one-hour CH0 soak.
-It does not cover ESP-IDF v6.0.2, ESP32-S2, a UART console, LDC1614, `0x2B`,
-INTB, SD, or owner `busrecover`. The 2026-12-07 wake LSB bench record also
+Hardware records for this example are on fixture F2 (ESP32-S3, LDC1612 at
+`0x2A`, coils on CH0 and CH1, both opt-in defaults files). Clean `ef98803`
+built with ESP-IDF v6.0.2 passed the extended 185-command sensor gate and the
+lifecycle matrix (including `busrecover`), recovered from 40 MCU-only resets,
+and passed active-cancel and deadline cases. Clean `1992a80` built with
+ESP-IDF v6.0.1 passed the sensor gate and a one-hour CH0 soak. They do not
+cover ESP32-S2, a UART console, LDC1614, `0x2B`, INTB or SD. The 2026-12-07 wake LSB bench record also
 used this example. See the
 [report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
 

@@ -45,6 +45,9 @@ one-hour soak on COM3; the 2026-12-07 wake LSB bench also used that example.
 | 2026-12-07 | F2, COM3 | `1992a80` clean, ESP-IDF v6.0.1 | [Native ESP-IDF sensor gate and one-hour soak](20261207/sensor-soak-1h-idf-1992a80-com3.md) | `PASS` 84/84, 1,479 cycles |
 | 2026-12-07 | F2, COM3 | `1992a80` clean | [Sensor HIL gate, Arduino example](20261207/sensor-hil-arduino-1992a80-com3.md) | `PASS` 82/82 |
 | 2026-12-08 | F2, COM3 | `a024e67` clean | [Lifecycle command matrix, Arduino example](20261208/lifecycle-matrix-arduino-a024e67-com3.md) | `PASS` 97/97 |
+| 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Extended sensor gates and lifecycle matrices on both stacks](20261208/gates-ef98803-com3-com18.md) | `PASS` 185/185 x3, 97/97 x2 (after repeats) |
+| 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [MCU-only reset during I2C traffic](20261208/mcu-reset-ef98803-com3-com18.md) | Bench record, 80/80 recovered |
+| 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Active cancellation, deadline expiry and repeated apply](20261208/cancel-deadline-ef98803-com3-com18.md) | Bench record, 175 cases, one write NACK |
 
 `1992a80` is the most recent firmware with hardware evidence, with both the
 Arduino and the native ESP-IDF example. The F1 runs used library 3.1.0 and do

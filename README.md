@@ -513,8 +513,13 @@ repository-only
   With the native ESP-IDF example on ESP-IDF v6.0.1 (CI builds v6.0.2), clean
   `1992a80` passed the gate and a one-hour CH0 soak (1,479 cycles, no failures
   or resets). On `1992a80` both examples read a normal first sample after every
-  mode-matrix wake. `1992a80` has the 4.0.0 library and example code; the
-  `v4.0.0` commit differs from it only in documentation, and no run used
+  mode-matrix wake. Clean `ef98803` passed an extended 185-command gate with
+  the Arduino example on both boards and with the native ESP-IDF example on
+  ESP-IDF v6.0.2, the lifecycle matrix on both stacks, 80 MCU-only resets
+  during I2C traffic with the LDC powered (each recovered with at most one
+  failed `init`), and 175 active-cancel and deadline cases. `1992a80` and
+  `ef98803` have the 4.0.0 library and example code; the `v4.0.0` commit
+  differs from them only in documentation and comments, and no run used
   firmware built from that commit.
 - F1: an ESP32-S2 with an LDC1614 and no sensors, running library 3.1.0. Clean
   `e4d0436` passed a 187-command non-reset matrix and a one-hour non-reset
