@@ -48,6 +48,7 @@ one-hour soak on COM3; the 2026-12-07 wake LSB bench also used that example.
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Extended sensor gates and lifecycle matrices on both stacks](20261208/gates-ef98803-com3-com18.md) | `PASS` 185/185 x3, 97/97 x2 (after repeats) |
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [MCU-only reset during I2C traffic](20261208/mcu-reset-ef98803-com3-com18.md) | Bench record, 80/80 recovered |
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Active cancellation, deadline expiry and repeated apply](20261208/cancel-deadline-ef98803-com3-com18.md) | Bench record, 175 cases, one write NACK |
+| 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Sensor soaks on both stacks, stopped by a host restart](20261208/sensor-soak-interrupted-ef98803-com3-com18.md) | Incomplete: about 7 h of 12 h, no device failure |
 
 `1992a80` is the most recent firmware with hardware evidence, with both the
 Arduino and the native ESP-IDF example. The F1 runs used library 3.1.0 and do

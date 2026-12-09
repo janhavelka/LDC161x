@@ -517,7 +517,10 @@ repository-only
   the Arduino example on both boards and with the native ESP-IDF example on
   ESP-IDF v6.0.2, the lifecycle matrix on both stacks, 80 MCU-only resets
   during I2C traffic with the LDC powered (each recovered with at most one
-  failed `init`), and 175 active-cancel and deadline cases. `1992a80` and
+  failed `init`), and 175 active-cancel and deadline cases. Its 12-hour soaks
+  on both stacks (CH1 on Arduino, CH0 on ESP-IDF 6.0.2) were stopped after
+  about 7 h by a host restart for a Windows update, with no device failure.
+  `1992a80` and
   `ef98803` have the 4.0.0 library and example code; the `v4.0.0` commit
   differs from them only in documentation and comments, and no run used
   firmware built from that commit.
