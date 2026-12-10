@@ -22,8 +22,8 @@ on every push and pull request to `main`.
 
 - On Windows, run PlatformIO only through `.\scripts\pio.cmd`; do not install a
   second PlatformIO Core for this repository. On Linux or macOS, use `pio`.
-- CI also builds `examples/esp_idf/basic` for ESP32-S2 and ESP32-S3 with the
-  ESP-IDF version pinned in the workflow. To build it locally, use a checkout
+- CI also builds `examples/esp_idf/basic` for ESP32-S2, ESP32-S3 and ESP32-P4
+  with the ESP-IDF version pinned in the workflow. To build it locally, use a checkout
   directory named `LDC161x` and follow
   [the local build notes](docs/IDF_PORT.md#building-the-native-example).
 - `doxygen Doxyfile` treats warnings as errors.

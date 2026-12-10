@@ -7,8 +7,9 @@ never exceed its transfer budget.
 
 The core is a general-purpose C++17 library. Any platform can supply the bounded
 I2C callbacks and monotonic time; no particular application, RTOS, or board is
-required. The maintained Arduino and native ESP-IDF examples target ESP32-S2/S3
-and keep their framework dependencies outside the library.
+required. The maintained Arduino examples target ESP32-S2/S3, and the native
+ESP-IDF component and example are target-independent (CI builds ESP32-S2,
+ESP32-S3 and ESP32-P4). Framework dependencies stay outside the library.
 
 The current release is **4.0.0**. It renames the package from `LDC1614` to
 `LDC161x`, replaces `wake()` with the poll-driven `startWake()` job, and
@@ -71,9 +72,11 @@ The repository root is also an ESP-IDF component for ESP-IDF 6.0 or newer
 `EXTRA_COMPONENT_DIRS` or component-manager metadata. ESP-IDF names the
 component after its directory, so `REQUIRES LDC161x` resolves only when that
 directory is named `LDC161x`. The core compiles no ESP-IDF API; the version
-floor covers the maintained example and CI. The manifest declares no target
-restriction; CI builds the native example for ESP32-S2 and ESP32-S3 with the
-ESP-IDF version pinned in the workflow.
+floor covers the maintained example and CI. The manifest deliberately
+declares no target restriction: the component is meant for every ESP-IDF
+target, including ESP32-P4 and ESP32-S31. CI builds the native example for
+ESP32-S2, ESP32-S3 and ESP32-P4 with the ESP-IDF version pinned in the
+workflow; hardware evidence exists only for ESP32-S3.
 
 For another C++17 build system, compile `src/LDC161x.cpp`, add `include/` to
 the public include path, and implement the callbacks in `Config`. For example,

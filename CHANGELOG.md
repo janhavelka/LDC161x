@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   classifier already required. This caused three false first-attempt failures
   on 2026-12-08.
 
+### Changed
+
+- CI also builds the native ESP-IDF example for ESP32-P4. The ESP-IDF
+  component stays target-independent by decision; it is meant for ESP32-S2,
+  ESP32-S3, ESP32-P4, ESP32-S31 and the other ESP-IDF targets.
+
 ### Documentation
 
 - Recorded the 2026-12-08 hardware runs on both F2 boards and both stacks,

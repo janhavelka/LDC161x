@@ -170,8 +170,11 @@ idf.py -B build/idf-s3 -D IDF_TARGET=esp32s3 -D SDKCONFIG=build/idf-s3/sdkconfig
 idf.py -B build/idf-s2 -D IDF_TARGET=esp32s2 -D SDKCONFIG=build/idf-s2/sdkconfig build
 ```
 
-CI builds both targets with the ESP-IDF version pinned in
-`.github/workflows/ci.yml` (6.0.2). The
+CI builds ESP32-S2, ESP32-S3 and ESP32-P4 with the ESP-IDF version pinned
+in `.github/workflows/ci.yml` (6.0.2). On 2026-12-10 the default profile
+also built locally for ESP32, ESP32-C3 and ESP32-C6 with ESP-IDF 6.0.2,
+and for ESP32-P4 and the preview target ESP32-S31 with ESP-IDF 6.1
+(`idf.py --preview`). The
 [example guide](https://github.com/janhavelka/LDC161x/blob/main/examples/esp_idf/basic/README.md) describes the
 `sdkconfig.defaults.*` overlays for a USB Serial/JTAG console and the F2
 bench profile.
@@ -231,11 +234,13 @@ The checker parses the ESP-IDF `SRCS` list, scans compiled sources and local
 headers, and compares the local command table against the host-only CLI
 manifest and Arduino implementation. The IDF build never compiles the Arduino
 or common CLI source. The checker does not replace an `idf.py` build.
-Maintained CI builds ESP32-S2 and ESP32-S3 with the pinned IDF version
-recorded in the workflow, and `idf_component.yml` declares the matching
-`idf: ">=6.0.0"` component floor. It declares no `targets`; whether to limit
-the component to ESP32-S2 and ESP32-S3 is an open package decision
-([Validation status](VALIDATION_STATUS.md#open-items), R3).
+Maintained CI builds ESP32-S2, ESP32-S3 and ESP32-P4 with the pinned IDF
+version recorded in the workflow, and `idf_component.yml` declares the
+matching `idf: ">=6.0.0"` component floor. The ESP-IDF component is target-independent by decision (2026-12-10): it
+is meant for ESP32-S2, ESP32-S3, ESP32-P4, ESP32-S31 and the other ESP-IDF
+targets, and `idf_component.yml` therefore declares no `targets`.
+A build on a target is not hardware evidence for it; only ESP32-S3 has
+hardware runs.
 
 The native example has hardware evidence only on F2 (ESP32-S3): with ESP-IDF
 v6.0.2, the `ef98803` extended sensor gate, lifecycle matrix, MCU-only reset

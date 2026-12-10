@@ -38,7 +38,7 @@ git diff --check
 ```
 
 CI runs all of these except `git diff --check` and also builds the native
-ESP-IDF diagnostic for ESP32-S2 and ESP32-S3 with ESP-IDF 6.0.2. The HIL runner
+ESP-IDF diagnostic for ESP32-S2, ESP32-S3 and ESP32-P4 with ESP-IDF 6.0.2. The HIL runner
 host suite tests parsing, fail-fast behavior, and no-port classification
 against a simulated serial port; it operates no hardware.
 The clean-consumer check creates and extracts the library package, compiles each
@@ -140,13 +140,11 @@ These items carry over from the retired branch review, which is readable with
   controller state, and show a bounded return to identity plus replay and
   readback. A demonstrated software defect gets a native regression test and a
   fix, then the physical test is repeated.
-- **R3, ESP-IDF component targets (package decision).** `idf_component.yml`
-  declares no `targets`, so the component manager treats the component as
-  target-independent, while CI and the hardware runs cover only ESP32-S2 and
-  ESP32-S3. Decide whether to declare those targets or to keep the
-  framework-neutral component target-independent and state that in
-  [Native ESP-IDF integration](IDF_PORT.md). A missing `targets` list does not
-  break a build.
+- **R3, ESP-IDF component targets: decided 2026-12-10.** The component
+  stays target-independent (no `targets` in `idf_component.yml`) and is
+  meant for ESP32-S2, ESP32-S3, ESP32-P4, ESP32-S31 and the other ESP-IDF
+  targets. CI builds ESP32-S2, ESP32-S3 and ESP32-P4; hardware runs cover
+  only ESP32-S3. See [Native ESP-IDF integration](IDF_PORT.md).
 
 ## Hardware evidence still required
 
