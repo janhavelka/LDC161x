@@ -17,13 +17,13 @@ history for the 2026-08-04 runs, on the bench host for later runs.
 | ID | Board | Device and sensors | Bus and stack |
 | --- | --- | --- | --- |
 | F1 | ESP32-S2 on COM8 | LDC1614 at `0x2A`, no coils or sensors | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5 |
-| F2 | ESP32-S3 (QFN56 rev v0.2), two boards of the same design on COM18 and COM3 | Likal_coils head: LDC1612 at `0x2A`, CH0 main coil, CH1 reference coil (16+16-turn 12 mm PCB coils, 300 pF C0G tanks), external 24 MHz oscillator on CLKIN, coils in free air; INTB and SD not used | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example environment `esp32s3_likal_head` on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5; native ESP-IDF example with `sdkconfig.defaults.usb_serial_jtag` and `sdkconfig.defaults.likal_head` on ESP-IDF v6.0.1 |
+| F2 | ESP32-S3 (QFN56 rev v0.2), two boards of the same design on COM18 and COM3 | Likal_coils head: LDC1612 at `0x2A`, CH0 main coil, CH1 reference coil (16+16-turn 12 mm PCB coils, 300 pF C0G tanks), external 24 MHz oscillator on CLKIN, coils in free air; INTB and SD not used | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example environment `esp32s3_likal_head` on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5; native ESP-IDF example with `sdkconfig.defaults.usb_serial_jtag` and `sdkconfig.defaults.likal_head` on ESP-IDF v6.0.1 and v6.0.2 |
 
 F2 runs the compiled `esp32s3_likal_head` profile: CH0/CH1 sequential, RCOUNT
 6000, SETTLECOUNT 150, dividers 1, drive code 20, sensor bounds 1.5-5.5 MHz.
-Both fixtures use the shared ESP-IDF new-master example transport. The only
-runner report for the native ESP-IDF example is the `1992a80` gate and
-one-hour soak on COM3; the 2026-12-07 wake LSB bench also used that example.
+Both fixtures use the shared ESP-IDF new-master example transport. The native
+ESP-IDF example ran `1992a80` on ESP-IDF v6.0.1 and `ef98803` and `02dfa88`
+on v6.0.2; the 2026-12-07 wake LSB bench also used that example.
 
 ## Reports
 
@@ -49,10 +49,12 @@ one-hour soak on COM3; the 2026-12-07 wake LSB bench also used that example.
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [MCU-only reset during I2C traffic](20261208/mcu-reset-ef98803-com3-com18.md) | Bench record, 80/80 recovered |
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Active cancellation, deadline expiry and repeated apply](20261208/cancel-deadline-ef98803-com3-com18.md) | Bench record, 175 cases, one write NACK |
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Sensor soaks on both stacks, stopped by a host restart](20261208/sensor-soak-interrupted-ef98803-com3-com18.md) | Incomplete: about 7 h of 12 h, no device failure |
+| 2026-12-10 | F2, COM3 and COM18 | `02dfa88` clean, ESP-IDF v6.0.2 | [LDC1612 channel 2 and 3 rejection, with sensor gates](20261210/channel-reject-02dfa88-com3-com18.md) | `PASS`: 2,200 commands rejected with no transfer; gates 124/124 x2 |
 
-`1992a80` is the most recent firmware with hardware evidence, with both the
-Arduino and the native ESP-IDF example. The F1 runs used library 3.1.0 and do
-not describe current driver behavior.
+`02dfa88` is the most recent firmware with hardware evidence, on both F2
+boards with both the Arduino and the native ESP-IDF example. Its library and
+example code are the same as `ef98803` and `v4.0.0`. The F1 runs used
+library 3.1.0 and do not describe current driver behavior.
 
 ## Retention
 

@@ -38,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recorded the 2026-12-08 hardware runs on both F2 boards and both stacks,
   including the first ESP-IDF 6.0.2 runs, MCU-only resets, active
   cancellation and deadline expiry, and the soaks stopped by a host restart.
+- Recorded the 2026-12-10 runs on `02dfa88`: sensor gates on both stacks and
+  the rejection of every channel 2/3 command on the LDC1612 without an I2C
+  transfer.
 - The owner integration guide now says that the first transaction after an
   MCU-only reset can fail when the reset interrupted a read, and that the
   owner should allow one retry of the initialization.

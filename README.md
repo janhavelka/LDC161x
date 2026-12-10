@@ -523,8 +523,9 @@ repository-only
   failed `init`), and 175 active-cancel and deadline cases. Its 12-hour soaks
   on both stacks (CH1 on Arduino, CH0 on ESP-IDF 6.0.2) were stopped after
   about 7 h by a host restart for a Windows update, with no device failure.
-  `1992a80` and
-  `ef98803` have the 4.0.0 library and example code; the `v4.0.0` commit
+  Clean `02dfa88` rejected every channel 2/3 command on both stacks without
+  an I2C transfer. `1992a80`, `ef98803` and `02dfa88` have the 4.0.0
+  library and example code; the `v4.0.0` commit
   differs from them only in documentation and comments, and no run used
   firmware built from that commit.
 - F1: an ESP32-S2 with an LDC1614 and no sensors, running library 3.1.0. Clean
@@ -534,7 +535,8 @@ repository-only
   MANUFACTURER_ID read after a RESET_DEV write failed; that failure is
   unresolved.
 
-No report covers an LDC1614 with sensors, channels 2-3, address `0x2B`, INTB
+No report covers an LDC1614 with sensors or acquisition on channels 2-3,
+address `0x2B`, INTB
 or SD, unplug and replug, a stuck bus, drive-current tuning, or an ESP32-S2
 with sensors. Each result covers only its own fixture and commit and is not
 acceptance for a product. A successful native test or firmware build says

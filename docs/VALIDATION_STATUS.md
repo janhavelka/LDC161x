@@ -64,9 +64,11 @@ index, which also describes fixtures F1 and F2. The raw runner JSON and serial
 transcripts are kept outside the repository tree; each report gives their
 names and sizes and the transcript's SHA-256 digest.
 
-The latest firmware with hardware evidence is `ef98803` on both F2 boards
-(ESP32-S3 with a Likal_coils LDC1612 head); it has the `v4.0.0` library and
-example code. The Arduino example on both boards and the native ESP-IDF
+The latest firmware with hardware evidence is `02dfa88` on both F2 boards
+(ESP32-S3 with a Likal_coils LDC1612 head): with both stacks it rejected
+every channel 2/3 command without an I2C transfer. `02dfa88` and `ef98803`
+have the `v4.0.0` library and example code. On `ef98803`, the Arduino
+example on both boards and the native ESP-IDF
 example on ESP-IDF v6.0.2 passed the extended 185-command sensor gate, and
 both stacks passed the lifecycle matrix. MCU-only resets, active
 cancellation and deadline expiry were exercised on both stacks. Earlier,
@@ -87,6 +89,7 @@ that F1 does not validate current driver behavior.
 | Extended sensor gate | F2, clean `ef98803`: Arduino example on COM18 and COM3, native ESP-IDF 6.0.2 example on COM3, 185/185 each (the COM3 runs passed on repeat; a runner bug that stopped reading at usage text ending in `>` failed their first attempts and is fixed) | Adds both-channel configuration limits, invalid inputs, a 20-sample CH0 sample-rate run and the INIT_DRIVE readout to the sensor gate, and is the first hardware run of the ESP-IDF 6.0.2 build that CI uses. |
 | MCU-only reset | F2, clean `ef98803`: 80 ESP32-S3 resets during I2C traffic with the LDC powered (40 per stack) | All 80 ended with identity, wake, samples and readback correct. On Arduino, 8 of 20 resets during back-to-back identity reads made the first boot transfer fail; one plain `init` recovered each. The native example's bus is mostly idle, so its 40 clean boots do not exclude the case. |
 | Active cancel and deadline | F2, clean `ef98803`: 175 cancel or deadline cases of initialize, apply, reset/reapply and wake on both stacks | No transfer followed any terminal result (driver attempt counter, not a bus capture), applied state matched the effects that reached the device, and `init` recovered every case. One `apply` write NACK on COM3 (1 in about 6,400 transfers) was reported with exact phase and register and left `DIRTY`. |
+| LDC1612 channel 2/3 rejection | F2, clean `02dfa88`, both stacks: 20 rounds of 55 commands naming channel 2 or 3 per board, 2,200 in all | The driver refused channel 2/3 acquisition and timing masks and LDC1614-only register reads and writes, and the example CLI refused channel 2/3 arguments, with zero I2C transfers and no staged change; both channels still verified and sampled afterwards. The driver's configuration validation for this case is covered by native tests only. |
 | Software reset | F2: `stress_reset` 10/10 (RESET_DEV plus full replay) in each sensor gate on `96399d8`, `c52444c`, `776a20c`, and `1992a80` (Arduino and native ESP-IDF examples). F1, clean `5e3199e`: reset write succeeded; the following MANUFACTURER_ID combined read failed with raw detail `259` | Positive on the F2 LDC1612 boards. The F1 LDC1614 failure is unresolved (R2 below); it retained partial-write and dirty applied-state provenance. |
 | MCU-only upload/reboot | F1, clean `e4d0436`: a previously readable energized LDC refused the first combined read after the upload/reboot interval; a true rail cycle restored it | Qualify MCU-only reset and defined SD/power behavior on every product. The initiating electrical edge was not captured. |
 | Wire-level discriminator | F1: temporary direct reader observed ACK for `0x2A` write and pointer `0x7E`, then NACK for the repeated-start read address; all ACKs and `0x5449` returned after a rail cycle | Narrows the persistent condition but does not identify its initiating cause or provide release acceptance. |
