@@ -198,14 +198,10 @@ bench profile.
 python tools/ldc161x_hil_runner.py --profile idf --port COMx \
   --channel-count 2 --expected-target esp32s3 --expected-idf-version v6.0.2 \
   --expected-firmware-commit SHA --operator NAME --board BOARD \
-  --serial-dtr off --serial-rts off --startup-delay-s 8 --include-mode-matrix \
+  --serial-dtr off --serial-rts off --include-mode-matrix \
   --include-stress --include-reset-stress --include-busfreq-stress \
   --require-run --json-out hil.json --raw-transcript-out hil.serial.txt
 ```
-
-Right after a flash, the first command can arrive while the board is still
-starting; on 2026-12-08, with a 4 s startup delay, `help` stalled and failed.
-An 8 s delay avoided it.
 
 ### If transactions fail at one bus speed
 

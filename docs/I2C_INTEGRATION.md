@@ -169,6 +169,17 @@ not proof that configuration survived. If either identity transaction fails,
 the driver makes applied configuration unknown and records the exact fault;
 normal acquisition remains blocked until a complete initialization succeeds.
 
+An MCU-only reset can interrupt a read while the LDC drives SDA low. The
+first transaction after the MCU restarts can then fail and release the bus.
+On the F2 bench (ESP32-S3, LDC1612, LDC powered throughout), 8 of 20 resets
+during back-to-back identity reads made the boot `startInitialize()` fail at
+its first transfer, and one more `startInitialize()` succeeded every time
+without bus clocking
+([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/mcu-reset-ef98803-com3-com18.md)).
+The owner's startup policy should allow at least one retry of the
+initialization after a failed first transfer. That retry is application
+policy; the driver never retries.
+
 The library has no OFFLINE admission latch, retry count, recovery backoff,
 bus-reset callback, or hard-reset callback. `TransportStats` is diagnostic
 only and never suppresses an owner request.

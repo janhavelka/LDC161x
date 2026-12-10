@@ -2158,6 +2158,56 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
         self.assertTrue(results[0]["timed_out"])
         self.assertIn(runner.RESPONSE_LIMIT_MARKER, transcript)
 
+    def test_read_waits_past_usage_text_that_ends_in_angle_bracket(self) -> None:
+        # Bench 2026-12-08: a USB read ended right after "<value>\n" or
+        # "<count> " in usage/help text; the old loose prompt match stopped
+        # there and the command failed although its prompt followed.
+        for first, rest in (
+            (b"\x1b[31m[E]\x1b[0m usage: settle <ch> <value>\n", b"> "),
+            (b"  stress_busfreq <count> ", b"confirm - Stress bus frequency\n> "),
+            (b"usage: decode status <raw16>\ndecode data <msb> <lsb>", b"\n> "),
+        ):
+            with self.subTest(first=first):
+                class SplitSerial(FakeSerialBase):
+                    def __init__(self, *args, **kwargs) -> None:
+                        super().__init__(*args, **kwargs)
+                        self.buffer = bytearray(first)
+                        self.release_at = time.monotonic() + 0.05
+
+                    @property
+                    def in_waiting(self) -> int:
+                        if (not self.buffer and self.release_at is not None and
+                                time.monotonic() >= self.release_at):
+                            self.buffer.extend(rest)
+                            self.release_at = None
+                        return len(self.buffer)
+
+                output, timed_out = runner.read_available(
+                    SplitSerial(), time.monotonic() + 2.0, 0.5,
+                    [runner.PROMPT_BOUNDARY_PATTERN.pattern],
+                )
+                self.assertFalse(timed_out)
+                self.assertEqual((first + rest).decode(), output)
+                self.assertIsNotNone(
+                    runner.PROMPT_BOUNDARY_PATTERN.search(runner.strip_ansi(output)))
+
+    def test_serial_commands_stop_reading_only_at_a_prompt_line(self) -> None:
+        seen = []
+        real_read = runner.read_available
+
+        def recording_read(ser, deadline, idle_gap_s, prompt_patterns, *args, **kwargs):
+            seen.append(list(prompt_patterns))
+            return real_read(ser, deadline, idle_gap_s, prompt_patterns, *args, **kwargs)
+
+        self.install_serial(FakeSerialBase)
+        with patch.object(runner, "read_available", new=recording_read):
+            runner.run_serial_commands(runner.parse_args([
+                "--port", "FAKE", "--startup-delay-s", "0", "--idle-gap-s", "0.01",
+            ]), [])
+        self.assertTrue(seen)
+        for patterns in seen:
+            self.assertEqual([runner.PROMPT_BOUNDARY_PATTERN.pattern], patterns)
+
     def test_disconnect_before_received_bytes_does_not_claim_hardware_evidence(self) -> None:
         class DisconnectSerial(FakeSerialBase):
             @property

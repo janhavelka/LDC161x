@@ -753,6 +753,8 @@ PROMPT_BOUNDARY_PATTERN = re.compile(
     r"(?:^|\r?\n)(?:>|ldc161(?:x|4)-idf>)\s*\Z",
     re.IGNORECASE,
 )
+# A prompt line is short; checking the end of the response is enough.
+PROMPT_SEARCH_TAIL_CHARS = 512
 SAMPLE_LINE_PATTERN = re.compile(r"\bSample\s+\d+\s*/\s*\d+\b", re.IGNORECASE)
 SAMPLE_FAIL_PATTERN = re.compile(r"\bSample\s+\d+\s*/\s*\d+\s+failed\b", re.IGNORECASE)
 STRESS_DETAIL_PATTERN = re.compile(
@@ -2901,7 +2903,7 @@ def read_available(
     byte_count = 0
     last_rx = time.monotonic()
     timed_out = False
-    prompt_res = [re.compile(pattern) for pattern in prompt_patterns]
+    prompt_res = [re.compile(pattern, re.IGNORECASE) for pattern in prompt_patterns]
     byte_limit = MAX_RESPONSE_BYTES if max_bytes is None else max_bytes
 
     try:
@@ -2922,8 +2924,9 @@ def read_available(
                     timed_out = True
                     break
                 last_rx = now
-                joined = "".join(chunks)
-                if any(pattern.search(joined) for pattern in prompt_res):
+                # Match on the ANSI-stripped tail, as the classifier does.
+                tail = strip_ansi("".join(chunks)[-PROMPT_SEARCH_TAIL_CHARS:])
+                if any(pattern.search(tail) for pattern in prompt_res):
                     break
                 continue
 
@@ -2977,7 +2980,10 @@ def run_serial_commands(
             message, [], journal.text(), 0.0, None, type(exc).__name__, False,
         ) from exc
 
-    prompt_patterns = [r">\s*$", r"ldc161(?:x|4)-idf>\s*$"]
+    # Stop reading only at a real prompt line. A loose ">\s*$" also matched
+    # usage text such as "<value>\n" or "<count> " when a USB read ended
+    # there, which cut the response short before its prompt arrived.
+    prompt_patterns = [PROMPT_BOUNDARY_PATTERN.pattern]
     expected_patterns = compile_token_patterns(args.expect_token)
     failure_patterns = compile_token_patterns(args.failure_token)
     expected_failure_patterns = compile_token_patterns(args.expected_failure_token)

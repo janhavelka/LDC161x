@@ -21,6 +21,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Corrected the README, this changelog and the maintained guides after the
   4.0.0 release.
+- The HIL runner stopped reading a response when a USB read ended in `>`
+  inside usage or help text (for example `<value>` or `<count> `), then failed
+  the command for a missing prompt. It now stops only at a prompt line, as its
+  classifier already required. This caused three false first-attempt failures
+  on 2026-12-08.
+
+### Documentation
+
+- Recorded the 2026-12-08 hardware runs on both F2 boards and both stacks,
+  including the first ESP-IDF 6.0.2 runs, MCU-only resets, active
+  cancellation and deadline expiry, and the soaks stopped by a host restart.
+- The owner integration guide now says that the first transaction after an
+  MCU-only reset can fail when the reset interrupted a read, and that the
+  owner should allow one retry of the initialization.
 
 ## [4.0.0] - 2026-12-07
 

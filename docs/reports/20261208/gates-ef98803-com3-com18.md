@@ -2,7 +2,7 @@
 
 | Item | Value |
 | --- | --- |
-| Verdict | `PASS` on every run below after one repeat of three runs that stopped on CLI output timing (see Failed attempts) |
+| Verdict | `PASS` on every run below; three runs passed on repeat after a runner bug failed their first attempt (see Failed attempts) |
 | Runs (UTC) | 2026-12-08 15:45-16:06 |
 | Firmware | `ef98803`, clean, library 4.0.0. `ef98803` changes only documentation and comments after the `v4.0.0` commit `a158349`. Built from a clean clone of `ef98803` because the working checkout had an unrelated uncommitted `idf_component.yml` change |
 | Arduino image | `01_basic_bringup_cli`, environment `esp32s3_likal_head`, pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5 |
@@ -29,18 +29,21 @@ checks staging and validation only; it does not tune the coil.
 
 ## Failed attempts
 
-- Arduino gate on COM3, first attempt: `FAIL` at command 161
-  (`decode status 0x10000`). The usage error arrived, but its prompt did not
-  arrive within the runner's 0.35 s idle window. Arduino lifecycle on COM18,
-  first attempt: the same result at command 82 (`settle 0 65536`). Both are
-  invalid-input commands with no I2C. The unchanged repeats passed, and
-  1,500 back-to-back invalid commands on COM18 returned the prompt in the same
-  USB read every time. The cause, a USB output stall on the board or a slow
-  host read, is not identified.
-- Native gate on COM3, first attempt: `FAIL` at `help`, the first command,
-  sent while the board was still starting after the flash. The output paused
-  for more than 0.35 s. Six later `help` commands each returned all 7,114 bytes
-  in about 0.1 s; the repeat with an 8 s startup delay passed.
+Three first attempts failed because of a runner bug, not the firmware, the
+console or I2C. The runner stopped reading a response when a USB read ended
+in `>` followed only by whitespace. Usage and help text such as `<value>`,
+`<lsb>` and `<count> ` can end a read that way, so the runner kept a response
+without its prompt and failed the command. Reading resumed correctly on the
+next command, which is why the unchanged repeats passed. The runner now stops
+only at a prompt line (fixed on 2026-12-10, with a regression test).
+
+- Arduino gate on COM3: `FAIL` at command 161 (`decode status 0x10000`); the
+  kept output ended at `<lsb>`.
+- Arduino lifecycle on COM18: `FAIL` at command 82 (`settle 0 65536`); the
+  kept output ended at `<value>` and a newline.
+- Native gate on COM3: `FAIL` at `help`, the first command; the kept output
+  ended at `stress_busfreq <count> `. The 8 s startup delay used for the
+  repeat was not needed.
 
 ## What it shows and what it does not
 

@@ -72,7 +72,11 @@ integration case: an LDC that was readable immediately before an ESP32-S2
 upload/reboot refused its first combined read afterward while its rail
 remained powered; a true shared rail cycle restored it. The exact edge was not
 captured, so this does not prove an MCU GPIO glitch, and the failure is still
-open ([Validation status](VALIDATION_STATUS.md#open-items), R2). Products must
+open ([Validation status](VALIDATION_STATUS.md#open-items), R2). On the F2
+fixture (ESP32-S3, LDC1612), 80 MCU-only resets during I2C traffic all
+recovered, but a reset that interrupted a read could make the first boot
+transaction fail; a second initialization then succeeded
+([owner policy](I2C_INTEGRATION.md#applied-state-and-recovery)). Products must
 qualify MCU reset while the LDC stays energized. Holding SD at its defined
 shutdown default until bus pins and owner state are ready, then waiting at
 least 2 ms after release before one full initialization, is the simple
