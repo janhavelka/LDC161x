@@ -50,6 +50,7 @@ on v6.0.2; the 2026-12-07 wake LSB bench also used that example.
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Active cancellation, deadline expiry and repeated apply](20261208/cancel-deadline-ef98803-com3-com18.md) | Bench record, 175 cases, one write NACK |
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Sensor soaks on both stacks, stopped by a host restart](20261208/sensor-soak-interrupted-ef98803-com3-com18.md) | Incomplete: about 7 h of 12 h, no device failure |
 | 2026-12-10 | F2, COM3 and COM18 | `02dfa88` clean, ESP-IDF v6.0.2 | [LDC1612 channel 2 and 3 rejection, with sensor gates](20261210/channel-reject-02dfa88-com3-com18.md) | `PASS`: 2,200 commands rejected with no transfer; gates 124/124 x2 |
+| 2026-12-10 to 11 | F2, COM3 and COM18 | `02dfa88` clean, ESP-IDF v6.0.2 | [12-hour two-channel batch soaks and final gates on both stacks](20261210/batch-soak-12h-02dfa88-com3-com18.md) | `PASS`: 218 cycles, 0 failures; 185/185 x2, 97/97 x2 |
 
 `02dfa88` is the most recent firmware with hardware evidence, on both F2
 boards with both the Arduino and the native ESP-IDF example. Its library and

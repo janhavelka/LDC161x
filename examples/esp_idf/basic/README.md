@@ -169,7 +169,10 @@ embedded Git revision and dirty/clean status; HIL acceptance must match those
 target-reported facts, not only the host checkout.
 
 Hardware records for this example are on fixture F2 (ESP32-S3, LDC1612 at
-`0x2A`, coils on CH0 and CH1, both opt-in defaults files). Clean `ef98803`
+`0x2A`, coils on CH0 and CH1, both opt-in defaults files). Clean `02dfa88`
+built with ESP-IDF v6.0.2 completed a 12-hour CH0+CH1 batch soak (75
+cycles, no failure), then passed the 185-command sensor gate and the
+lifecycle matrix, and rejected every channel 2/3 command. Clean `ef98803`
 built with ESP-IDF v6.0.2 passed the extended 185-command sensor gate and the
 lifecycle matrix (including `busrecover`), recovered from 40 MCU-only resets,
 and passed active-cancel and deadline cases. Clean `1992a80` built with

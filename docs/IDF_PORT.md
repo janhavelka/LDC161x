@@ -243,8 +243,11 @@ A build on a target is not hardware evidence for it; only ESP32-S3 has
 hardware runs.
 
 The native example has hardware evidence only on F2 (ESP32-S3): with ESP-IDF
-v6.0.2, the `ef98803` extended sensor gate, lifecycle matrix, MCU-only reset
-and active-cancel/deadline runs ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/gates-ef98803-com3-com18.md));
+v6.0.2, the `02dfa88` 12-hour two-channel batch soak, extended sensor gate
+and lifecycle matrix ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261210/batch-soak-12h-02dfa88-com3-com18.md)),
+the `02dfa88` channel 2/3 rejection run, and the `ef98803` extended sensor
+gate, lifecycle matrix, MCU-only reset and active-cancel/deadline runs
+([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/gates-ef98803-com3-com18.md));
 with ESP-IDF v6.0.1, the `1992a80` sensor gate and one-hour soak, and a
 manual wake bench.
 No other hardware behavior is claimed without target logs for the exact

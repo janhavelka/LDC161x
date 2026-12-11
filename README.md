@@ -523,8 +523,11 @@ repository-only
   failed `init`), and 175 active-cancel and deadline cases. Its 12-hour soaks
   on both stacks (CH1 on Arduino, CH0 on ESP-IDF 6.0.2) were stopped after
   about 7 h by a host restart for a Windows update, with no device failure.
-  Clean `02dfa88` rejected every channel 2/3 command on both stacks without
-  an I2C transfer. `1992a80`, `ef98803` and `02dfa88` have the 4.0.0
+  Clean `02dfa88` completed a 12-hour CH0+CH1 sequential-batch soak on both
+  stacks (ESP-IDF 6.0.2 on COM3, Arduino on COM18; no failed cycle and no
+  transport failure in about three million transfers), then passed the
+  185-command gate and the lifecycle matrix on both, and rejected every
+  channel 2/3 command without an I2C transfer. `1992a80`, `ef98803` and `02dfa88` have the 4.0.0
   library and example code; the `v4.0.0` commit
   differs from them only in documentation and comments, and no run used
   firmware built from that commit.
