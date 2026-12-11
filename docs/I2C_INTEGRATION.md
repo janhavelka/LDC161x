@@ -174,7 +174,7 @@ first transaction after the MCU restarts can then fail and release the bus.
 On the F2 bench (ESP32-S3, LDC1612, LDC powered throughout), 8 of 20 resets
 during back-to-back identity reads made the boot `startInitialize()` fail at
 its first transfer, and one more `startInitialize()` succeeded every time
-without bus clocking
+without `busrecover` or a line clear
 ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/mcu-reset-ef98803-com3-com18.md)).
 The owner's startup policy should allow at least one retry of the
 initialization after a failed first transfer. That retry is application
@@ -194,8 +194,8 @@ LDC reads are not observationally neutral:
   pending: on an LDC1612 bench, once a later conversion overwrote that
   result, the next MSB/LSB pair returned `DATAx_LSB` `0x0000`, so always read
   the pair;
-- STATUS returns a snapshot, clears the latched error bits and `ERR_CHAN`, and
-  deasserts INTB; it does not clear `UNREADCONVx`; and
+- STATUS returns a snapshot, clears DRDY, the latched error bits and
+  `ERR_CHAN`, and deasserts INTB; it does not clear `UNREADCONVx`; and
 - another conversion can overwrite an unread result during a chunked batch.
 
 Entering sleep also destroys conversion evidence: DATA values, latched error

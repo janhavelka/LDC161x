@@ -198,10 +198,14 @@ target, and clock plan. Production hardware needs sized external pull-ups.
 
 ## Hardware evidence
 
-With the `esp32s3_likal_head` environment, this example passed the sensor HIL
-gate on F2 (ESP32-S3, LDC1612 at `0x2A`, coils on CH0 and CH1) on clean
-`96399d8`, `c52444c`, `776a20c`, and `1992a80`, and a 12-hour CH0 soak on
-clean `776a20c`. Its F1 runs (ESP32-S2, LDC1614, no sensors) used library
+With the `esp32s3_likal_head` environment, this example ran on F2 (ESP32-S3,
+LDC1612 at `0x2A`, coils on CH0 and CH1). The latest firmware, clean
+`02dfa88`, completed a 12-hour CH0+CH1 batch soak (143 cycles, no failure),
+then passed the 185-command sensor gate and the lifecycle matrix, and
+rejected every channel 2/3 command. Clean `ef98803` recovered from 40
+MCU-only resets (8 needed one more `init`) and passed 70 active-cancel and
+deadline cases. Earlier gates and the `776a20c` 12-hour CH0 soak are in the
+report index. Its F1 runs (ESP32-S2, LDC1614, no sensors) used library
 3.1.0 and do not describe the current driver. The
 [report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md)
 lists each run and what it does not cover.

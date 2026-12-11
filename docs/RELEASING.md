@@ -24,10 +24,13 @@ already carries the intended version because it was set during development,
 do not bump it again; run `python scripts/generate_version.py check` instead.
 Confirm `library.json`, `idf_component.yml`, `Doxyfile`, and
 `include/LDC161x/Version.h` all report the new version. Update the current
-version prose in `README.md` and `docs/VALIDATION_STATUS.md`, review the
-supported-version table in `SECURITY.md` for a major release, and promote the
-completed `CHANGELOG.md` entries to a dated version section. Keep historical
-version/tag references intact and this procedure parameterised.
+version prose: the release paragraph and the PlatformIO `lib_deps` tag in
+`README.md`, and the Release state section of `docs/VALIDATION_STATUS.md`.
+Review the supported-version table in `SECURITY.md` for a major release.
+Promote the completed `CHANGELOG.md` entries to a dated version section, add
+its `[X.Y.Z]` compare link, and move the `[Unreleased]` compare base to the new
+tag. Keep historical version/tag references intact and this procedure
+parameterised.
 
 Review the validation boundary; the F1 no-sensor and F2 LDC1612 bench reports
 qualify only their own fixtures and firmware commits, not product hardware or

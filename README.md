@@ -72,11 +72,11 @@ The repository root is also an ESP-IDF component for ESP-IDF 6.0 or newer
 `EXTRA_COMPONENT_DIRS` or component-manager metadata. ESP-IDF names the
 component after its directory, so `REQUIRES LDC161x` resolves only when that
 directory is named `LDC161x`. The core compiles no ESP-IDF API; the version
-floor covers the maintained example and CI. The manifest deliberately
-declares no target restriction: the component is meant for every ESP-IDF
-target, including ESP32-P4 and ESP32-S31. CI builds the native example for
-ESP32-S2, ESP32-S3 and ESP32-P4 with the ESP-IDF version pinned in the
-workflow; hardware evidence exists only for ESP32-S3.
+floor covers the maintained example and CI. The manifest declares no target
+restriction by design ([Native ESP-IDF integration](docs/IDF_PORT.md#source-boundary-checks)).
+CI builds the native example for ESP32-S2, ESP32-S3 and ESP32-P4 with the
+ESP-IDF version pinned in the workflow; hardware evidence exists only for
+ESP32-S3.
 
 For another C++17 build system, compile `src/LDC161x.cpp`, add `include/` to
 the public include path, and implement the callbacks in `Config`. For example,
@@ -295,8 +295,8 @@ The device has destructive read behavior:
 
 - reading `DATAx_MSB` latches that channel's LSB shadow, consumes
   `UNREADCONVx`, and may clear the channel's latched STATUS/error/INTB evidence;
-- reading STATUS captures then clears the latched error bits and `ERR_CHAN`
-  and deasserts INTB; it does not clear `UNREADCONVx`; and
+- reading STATUS captures then clears DRDY, the latched error bits and
+  `ERR_CHAN` and deasserts INTB; it does not clear `UNREADCONVx`; and
 - a new conversion can overwrite unread data while a chunked read is active.
 
 For that reason acquisition always reads STATUS before DATA and keeps both
@@ -509,28 +509,18 @@ repository-only
 [report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md):
 
 - F2: two ESP32-S3 boards with a Likal_coils head (LDC1612 at `0x2A`, coils
-  on CH0 and CH1 in free air, 24 MHz CLKIN, INTB and SD not used). With the
-  Arduino example, clean `96399d8`, `c52444c`, `776a20c`, and `1992a80` passed
-  the sensor HIL gate, including `stress_reset` 10/10 each time, and clean
-  `776a20c` passed a 12-hour CH0 soak (10,346 cycles, no failures or resets).
-  With the native ESP-IDF example on ESP-IDF v6.0.1 (CI builds v6.0.2), clean
-  `1992a80` passed the gate and a one-hour CH0 soak (1,479 cycles, no failures
-  or resets). On `1992a80` both examples read a normal first sample after every
-  mode-matrix wake. Clean `ef98803` passed an extended 185-command gate with
-  the Arduino example on both boards and with the native ESP-IDF example on
-  ESP-IDF v6.0.2, the lifecycle matrix on both stacks, 80 MCU-only resets
-  during I2C traffic with the LDC powered (each recovered with at most one
-  failed `init`), and 175 active-cancel and deadline cases. Its 12-hour soaks
-  on both stacks (CH1 on Arduino, CH0 on ESP-IDF 6.0.2) were stopped after
-  about 7 h by a host restart for a Windows update, with no device failure.
-  Clean `02dfa88` completed a 12-hour CH0+CH1 sequential-batch soak on both
-  stacks (ESP-IDF 6.0.2 on COM3, Arduino on COM18; no failed cycle and no
-  transport failure in about three million transfers), then passed the
-  185-command gate and the lifecycle matrix on both, and rejected every
-  channel 2/3 command without an I2C transfer. `1992a80`, `ef98803` and `02dfa88` have the 4.0.0
-  library and example code; the `v4.0.0` commit
-  differs from them only in documentation and comments, and no run used
-  firmware built from that commit.
+  on CH0 and CH1 in free air, 24 MHz CLKIN, INTB and SD not used). The latest
+  firmware, clean `02dfa88`, completed a 12-hour CH0+CH1 sequential-batch soak
+  with the native ESP-IDF example on ESP-IDF 6.0.2 and with the Arduino
+  example (no failed cycle and no transport failure in about three million
+  transfers), then passed the 185-command sensor gate and the lifecycle matrix
+  on both, and rejected every channel 2/3 command without an I2C transfer.
+  Clean `ef98803` recovered from 80 MCU-only resets during I2C traffic with the
+  LDC powered (each with at most one failed `init`) and passed 175
+  active-cancel and deadline cases. Earlier gates and the runner-driven
+  12-hour soak on `776a20c` are in the report index. `1992a80` has the 4.0.0
+  library and example code, and `ef98803` and `02dfa88` differ from it only in
+  comments. No run used firmware built from a release commit.
 - F1: an ESP32-S2 with an LDC1614 and no sensors, running library 3.1.0. Clean
   `e4d0436` passed a 187-command non-reset matrix and a one-hour non-reset
   soak (2,926 cycles, no failures or resets). These runs predate later
@@ -539,9 +529,8 @@ repository-only
   unresolved.
 
 No report covers an LDC1614 with sensors or acquisition on channels 2-3,
-address `0x2B`, INTB
-or SD, unplug and replug, a stuck bus, drive-current tuning, or an ESP32-S2
-with sensors. Each result covers only its own fixture and commit and is not
+address `0x2B`, INTB or SD, unplug and replug, a stuck bus, drive-current
+tuning, or an ESP32-S2 with sensors. Each result covers only its own fixture and commit and is not
 acceptance for a product. A successful native test or firmware build says
 nothing about target hardware suitability; see
 [HIL validation](docs/HIL_VALIDATION.md) and

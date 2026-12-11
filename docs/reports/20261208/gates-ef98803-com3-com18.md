@@ -52,8 +52,8 @@ only at a prompt line (fixed on 2026-12-10, with a regression test).
   (raw write, invalidation, `busrecover`, `end`/`bind`, idle `cancel`,
   reset/reapply) on both stacks.
 - Does not show LDC1614, channels 2-3, `0x2B`, INTB, SD, measurement accuracy
-  or coil tuning. The invalid-input timing failures are CLI/USB console
-  behavior, not driver or I2C behavior.
+  or coil tuning. The three failed first attempts were a host runner fault
+  (see Failed attempts).
 
 ## Raw files
 

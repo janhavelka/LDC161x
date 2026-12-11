@@ -146,9 +146,12 @@ Bench evidence (2026-12-04, ESP32-S3 with a Likal_coils head: LDC1612 at
 | 400 kHz | 500 ns with SCL low 1.35 us (the correction) | 50/50 | all passed |
 
 With the correction at 400 kHz, every F2 sensor gate from `96399d8` to
-`1992a80` and the 12-hour soak on `776a20c` (2,849,714 transfers) reported
-zero failed driver transfers, with the Arduino example and, on `1992a80`, the
-native ESP-IDF example ([Validation status](VALIDATION_STATUS.md#reported-hardware-evidence)).
+`02dfa88`, the 12-hour soak on `776a20c` (2,849,714 transfers) and the
+`02dfa88` 12-hour batch soaks (2,995,034 transfers on two boards) had zero
+failed driver transfers with both examples. Apart from expected first
+transfers after MCU-only resets, the only failure was one `apply` write NACK
+in about 6,400 transfers in the `ef98803` cancel/deadline run, cause unknown,
+with no bus capture ([Validation status](VALIDATION_STATUS.md#reported-hardware-evidence)).
 This is evidence for two boards of one design with free-air coils, not a
 qualification of other boards, cable lengths or pull-up values.
 

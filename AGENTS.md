@@ -72,9 +72,9 @@ examples/
   esp_idf/basic/         - Native ESP-IDF diagnostic application
 test/                    - Native unit tests
 tools/                   - Repo-local contract checkers and HIL host tooling
-scripts/                 - PlatformIO wrapper and version generator
+scripts/                 - PlatformIO wrapper, esptool upload hook, version generator
 docs/                    - Integration guides, references, retained evidence
-  prompts/               - Repository-only active promptsets; removed when finished
+  prompts/               - Repository-only active promptsets; absent when none is active
   reports/               - Short Markdown HIL/bench reports; raw files stay outside
 platformio.ini
 library.json

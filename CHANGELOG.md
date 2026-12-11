@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CI also builds the native ESP-IDF example for ESP32-P4. The ESP-IDF
+  component stays target-independent by decision: `idf_component.yml` declares
+  no `targets`. Hardware evidence covers only ESP32-S3.
+
 ### Removed
 
 - Removed the finished implementation promptset
@@ -16,36 +22,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and
   [`docs/RETAINED_BRANCH_AUDIT.md`](https://github.com/janhavelka/LDC161x/blob/v4.0.0/docs/RETAINED_BRANCH_AUDIT.md)
   from the tree. They remain available at tag `v4.0.0`.
+- Removed two superseded hardware reports, the `a024e67` lifecycle matrix and
+  the `ef98803` soaks stopped by a host restart. Later complete runs of the
+  same code replace them.
 
 ### Fixed
 
-- Corrected the README, this changelog and the maintained guides after the
-  4.0.0 release.
 - The HIL runner stopped reading a response when a USB read ended in `>`
   inside usage or help text (for example `<value>` or `<count> `), then failed
   the command for a missing prompt. It now stops only at a prompt line, as its
   classifier already required. This caused three false first-attempt failures
   on 2026-12-08.
-
-### Changed
-
-- CI also builds the native ESP-IDF example for ESP32-P4. The ESP-IDF
-  component stays target-independent by decision; it is meant for ESP32-S2,
-  ESP32-S3, ESP32-P4, ESP32-S31 and the other ESP-IDF targets.
+- Corrected API comments in `LDC161x.h` and `LDC161x.cpp`: a STATUS read also
+  clears DRDY; `sleep()` performs at most one CONFIG write, returns `OK`
+  without I2C when the chip is already asleep, and leaves `DIRTY` with
+  `ConfigFault` provenance after a write that may have reached the device; the
+  wake-drain note describes the pending low word. No code changed.
+- Corrected the README, this changelog and the maintained guides after the
+  4.0.0 release, including stale evidence counts, the ESP-IDF transport error
+  code note and the MCU-only restart pass condition.
 
 ### Documentation
 
-- Recorded the 2026-12-08 hardware runs on both F2 boards and both stacks,
-  including the first ESP-IDF 6.0.2 runs, MCU-only resets, active
-  cancellation and deadline expiry, and the soaks stopped by a host restart.
-- Recorded the 2026-12-10 and 2026-12-11 runs on `02dfa88`: the rejection of
-  every channel 2/3 command on the LDC1612 without an I2C transfer, a
-  12-hour two-channel sequential-batch soak on both stacks with no failure,
-  and the 185-command sensor gate and lifecycle matrix on both stacks after
-  it.
+- Hardware evidence on `02dfa88`, which has the 4.0.0 library and example
+  code: a 12-hour two-channel sequential-batch soak on both stacks with no
+  failed cycle and no transport failure in about three million transfers,
+  followed by the 185-command sensor gate and the lifecycle matrix on both,
+  and the rejection of every channel 2/3 command on the LDC1612 without an I2C
+  transfer.
+- Hardware evidence on `ef98803`: 80 MCU-only resets during I2C traffic with
+  the LDC powered and 175 active-cancel and deadline cases on both stacks.
 - The owner integration guide now says that the first transaction after an
   MCU-only reset can fail when the reset interrupted a read, and that the
   owner should allow one retry of the initialization.
+- The evidence summaries now list only the runs that a current statement
+  depends on; the report index lists the others.
 
 ## [4.0.0] - 2026-12-07
 

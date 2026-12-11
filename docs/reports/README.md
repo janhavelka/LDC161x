@@ -2,7 +2,7 @@
 
 Short reports of the hardware runs that the current validation statements rely
 on. Each report names the firmware-reported commit and source status, the
-platform, the fixture, the runner options, the command, cycle and transfer
+platform, the fixture, the runner options or host script, the command, cycle and transfer
 counts, every failure, the verdict, and what the run does and does not show.
 The procedure and the coverage matrix are in
 [HIL validation](../HIL_VALIDATION.md). None of these reports is a release
@@ -17,7 +17,7 @@ history for the 2026-08-04 runs, on the bench host for later runs.
 | ID | Board | Device and sensors | Bus and stack |
 | --- | --- | --- | --- |
 | F1 | ESP32-S2 on COM8 | LDC1614 at `0x2A`, no coils or sensors | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5 |
-| F2 | ESP32-S3 (QFN56 rev v0.2), two boards of the same design on COM18 and COM3 | Likal_coils head: LDC1612 at `0x2A`, CH0 main coil, CH1 reference coil (16+16-turn 12 mm PCB coils, 300 pF C0G tanks), external 24 MHz oscillator on CLKIN, coils in free air; INTB and SD not used | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example environment `esp32s3_likal_head` on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5; native ESP-IDF example with `sdkconfig.defaults.usb_serial_jtag` and `sdkconfig.defaults.likal_head` on ESP-IDF v6.0.1 and v6.0.2 |
+| F2 | ESP32-S3 (QFN56 rev v0.2), two boards of the same design on COM18 and COM3 | Likal_coils head: LDC1612 at `0x2A`, CH0 main coil, CH1 reference coil (16+16-turn 12 mm PCB coils, 300 pF C0G tanks), external 24 MHz oscillator on CLKIN, coils in free air; INTB and SD not used; a TMP117 at `0x4B` and an EEPROM at `0x54` share the bus and are not addressed by the LDC runs | SDA 8 / SCL 9, 400 kHz, 50 ms transfer timeout; Arduino example environment `esp32s3_likal_head` on pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5; native ESP-IDF example with `sdkconfig.defaults.usb_serial_jtag` and `sdkconfig.defaults.likal_head` on ESP-IDF v6.0.1 and v6.0.2 |
 
 F2 runs the compiled `esp32s3_likal_head` profile: CH0/CH1 sequential, RCOUNT
 6000, SETTLECOUNT 150, dividers 1, drive code 20, sensor bounds 1.5-5.5 MHz.
@@ -44,11 +44,9 @@ on v6.0.2; the 2026-12-07 wake LSB bench also used that example.
 | 2026-12-07 | F2, COM3 | `c8ceed1` clean, ESP-IDF v6.0.1 | [Post-wake DATA_LSB `0x0000`: cause](20261207/wake-lsb-latch-bench-com3.md) | Bench record |
 | 2026-12-07 | F2, COM3 | `1992a80` clean, ESP-IDF v6.0.1 | [Native ESP-IDF sensor gate and one-hour soak](20261207/sensor-soak-1h-idf-1992a80-com3.md) | `PASS` 84/84, 1,479 cycles |
 | 2026-12-07 | F2, COM3 | `1992a80` clean | [Sensor HIL gate, Arduino example](20261207/sensor-hil-arduino-1992a80-com3.md) | `PASS` 82/82 |
-| 2026-12-08 | F2, COM3 | `a024e67` clean | [Lifecycle command matrix, Arduino example](20261208/lifecycle-matrix-arduino-a024e67-com3.md) | `PASS` 97/97 |
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Extended sensor gates and lifecycle matrices on both stacks](20261208/gates-ef98803-com3-com18.md) | `PASS` 185/185 x3, 97/97 x2 (after repeats) |
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [MCU-only reset during I2C traffic](20261208/mcu-reset-ef98803-com3-com18.md) | Bench record, 80/80 recovered |
 | 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Active cancellation, deadline expiry and repeated apply](20261208/cancel-deadline-ef98803-com3-com18.md) | Bench record, 175 cases, one write NACK |
-| 2026-12-08 | F2, COM3 and COM18 | `ef98803` clean, ESP-IDF v6.0.2 | [Sensor soaks on both stacks, stopped by a host restart](20261208/sensor-soak-interrupted-ef98803-com3-com18.md) | Incomplete: about 7 h of 12 h, no device failure |
 | 2026-12-10 | F2, COM3 and COM18 | `02dfa88` clean, ESP-IDF v6.0.2 | [LDC1612 channel 2 and 3 rejection, with sensor gates](20261210/channel-reject-02dfa88-com3-com18.md) | `PASS`: 2,200 commands rejected with no transfer; gates 124/124 x2 |
 | 2026-12-10 to 11 | F2, COM3 and COM18 | `02dfa88` clean, ESP-IDF v6.0.2 | [12-hour two-channel batch soaks and final gates on both stacks](20261210/batch-soak-12h-02dfa88-com3-com18.md) | `PASS`: 218 cycles, 0 failures; 185/185 x2, 97/97 x2 |
 
@@ -72,3 +70,7 @@ library 3.1.0 and do not describe current driver behavior.
   person.
 - Add a report only for a run that a current statement depends on, with an
   exact fixture description and the firmware-reported Git identity and status.
+- Remove a report once a later complete run of the same code replaces it and
+  no statement cites it. The `a024e67` lifecycle matrix and the `ef98803`
+  soaks stopped by a host restart were removed after `975010c`; read them
+  with `git show 975010c:docs/reports/20261208/<name>.md`.

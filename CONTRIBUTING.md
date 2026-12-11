@@ -72,8 +72,9 @@ on every push and pull request to `main`.
   runner JSON and transcript outside the repository tree.
 - Retained HIL counts (matrix command totals, soak duration/cycles/commands)
   are restated in `README.md`, `docs/VALIDATION_STATUS.md`,
-  `docs/HIL_VALIDATION.md`, `docs/reports/README.md`, and any released
-  `CHANGELOG.md` entry that quotes them. Update every current copy in the same
+  `docs/HIL_VALIDATION.md`, `docs/IDF_PORT.md`, `docs/reports/README.md`,
+  both example READMEs, and any released `CHANGELOG.md` entry that quotes
+  them. Update every current copy in the same
   change; never leave one describing a superseded run.
 - Maintainers follow [the release procedure](https://github.com/janhavelka/LDC161x/blob/main/docs/RELEASING.md) and create a
   new annotated tag only after the exact release commit passes CI.
