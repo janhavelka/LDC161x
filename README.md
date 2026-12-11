@@ -11,10 +11,13 @@ required. The maintained Arduino examples target ESP32-S2/S3, and the native
 ESP-IDF component and example are target-independent (CI builds ESP32-S2,
 ESP32-S3 and ESP32-P4). Framework dependencies stay outside the library.
 
-The current release is **4.0.0**. It renames the package from `LDC1614` to
-`LDC161x`, replaces `wake()` with the poll-driven `startWake()` job, and
-renames the pending-conversion evidence; see Migration from 3.x below and the
-[4.0.0 changes](CHANGELOG.md#400---2026-12-07). A deployment needs its own
+The current release is **4.0.1**, a patch release with no code change from
+4.0.0: it corrects API comments and documentation, fixes the HIL runner,
+adds ESP32-P4 to the CI builds and adds hardware evidence; see the
+[4.0.1 changes](CHANGELOG.md#401---2026-12-11). 4.0.0 renamed the package
+from `LDC1614` to `LDC161x`, replaced `wake()` with the poll-driven
+`startWake()` job, and renamed the pending-conversion evidence; see Migration
+from 3.x below and the [4.0.0 changes](CHANGELOG.md#400---2026-12-07). A deployment needs its own
 evidence for the exact board, address strap, reference clock, LC sensors,
 channel mapping, INTB/SD wiring, fault policy, calibration, cadence, and soak
 conditions; see Hardware evidence below.
@@ -58,7 +61,7 @@ For PlatformIO, pin the release tag:
 
 ```ini
 lib_deps =
-  https://github.com/janhavelka/LDC161x.git#v4.0.0
+  https://github.com/janhavelka/LDC161x.git#v4.0.1
 ```
 
 The library needs C++17 or newer. The pioarduino platform pinned in

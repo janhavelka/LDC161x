@@ -13,7 +13,7 @@
 
 #ifndef LDC161X_VERSION_STRING
 /// @brief Semantic version string override used by generated metadata.
-#define LDC161X_VERSION_STRING "4.0.0"
+#define LDC161X_VERSION_STRING "4.0.1"
 #endif
 
 #ifndef LDC161X_BUILD_DATE
@@ -55,16 +55,16 @@ static constexpr uint16_t VERSION_MAJOR = 4;
 static constexpr uint16_t VERSION_MINOR = 0;
 
 /// @brief Patch version (backward-compatible fixes).
-static constexpr uint16_t VERSION_PATCH = 0;
+static constexpr uint16_t VERSION_PATCH = 1;
 
 /// @brief Full semantic version string.
 static constexpr const char* VERSION = LDC161X_VERSION_STRING;
 
 /// @brief Encoded version for numeric comparison: MAJOR*10000 + MINOR*100 + PATCH.
-static constexpr uint32_t VERSION_CODE = 40000;
+static constexpr uint32_t VERSION_CODE = 40001;
 
 /// @brief Backward-compatible alias used by older repositories.
-static constexpr int VERSION_INT = 40000;
+static constexpr int VERSION_INT = 40001;
 
 /// @brief Build date string.
 static constexpr const char* BUILD_DATE = LDC161X_BUILD_DATE;

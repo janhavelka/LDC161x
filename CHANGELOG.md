@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.1] - 2026-12-11
+
+Patch release. No library or example code changed; firmware built from 4.0.1
+differs from 4.0.0 only in the reported version.
+
 ### Changed
 
 - CI also builds the native ESP-IDF example for ESP32-P4. The ESP-IDF
@@ -752,7 +757,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README and bringup example documentation now describe `resetAndReapply()`, raw `readRegister16()` / `writeRegister16()` access, and the full `examples/common/` helper set.
 - CLI help now marks raw register writes as diagnostic/service operations that can desynchronize cached config until reinitialization.
 
-[Unreleased]: https://github.com/janhavelka/LDC161x/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/janhavelka/LDC161x/compare/v4.0.1...HEAD
+[4.0.1]: https://github.com/janhavelka/LDC161x/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/janhavelka/LDC161x/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/janhavelka/LDC161x/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/janhavelka/LDC161x/compare/v3.0.0...v3.1.0

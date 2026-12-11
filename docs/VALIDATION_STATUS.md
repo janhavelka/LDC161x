@@ -6,16 +6,15 @@ hardware validation.
 
 ## Release state
 
-`library.json` is the version source of truth. The latest release is `4.0.0`:
-the annotated tag `v4.0.0` on commit `a158349`, which passed CI, published as
-the GitHub release `LDC161x v4.0.0`. `CHANGELOG.md` lists its changes. The
-previous release is `v3.2.0` on commit `eacd0ae`. `docs/RELEASING.md` holds the
+`library.json` is the version source of truth. The latest release is `4.0.1`,
+the annotated tag `v4.0.1`; `CHANGELOG.md` lists its changes. The previous
+release is `v4.0.0` on commit `a158349`. `docs/RELEASING.md` holds the
 release procedure. Never move or reinterpret an existing tag.
 
-No reported run used firmware built from the `v4.0.0` commit. That commit
-changes only documentation after `1992a80`, so its library and example code
-match the `1992a80` runs below. Repeat HIL on the exact firmware of a product
-before making a hardware claim for it.
+No reported run used firmware built from a release commit. The `v4.0.1`
+library and example code match the `02dfa88` runs below except for the
+version string, and `v4.0.0` matches the `1992a80` runs. Repeat HIL on
+the exact firmware of a product before making a hardware claim for it.
 
 ## Required software checks
 

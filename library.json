@@ -1,6 +1,6 @@
 {
   "name": "LDC161x",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Framework-neutral cooperative LDC1614/LDC1612 28-bit inductance-to-digital converter driver",
   "keywords": [
     "ldc161x",
