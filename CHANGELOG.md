@@ -18,6 +18,14 @@ differs from 4.0.0 only in the reported version.
   component stays target-independent by decision: `idf_component.yml` declares
   no `targets`. Hardware evidence covers only ESP32-S3.
 
+**Documentation**
+
+- The owner integration guide now says that the first transaction after an
+  MCU-only reset can fail when the reset interrupted a read, and that the
+  owner should allow one retry of the initialization.
+- The evidence summaries now list only the runs that a current statement
+  depends on; the report index lists the others.
+
 ### Removed
 
 - Removed the finished implementation promptset
@@ -47,7 +55,7 @@ differs from 4.0.0 only in the reported version.
   4.0.0 release, including stale evidence counts, the ESP-IDF transport error
   code note and the MCU-only restart pass condition.
 
-### Documentation
+**Hardware evidence**
 
 - Hardware evidence on `02dfa88`, which has the 4.0.0 library and example
   code: a 12-hour two-channel sequential-batch soak on both stacks with no
@@ -57,15 +65,44 @@ differs from 4.0.0 only in the reported version.
   transfer.
 - Hardware evidence on `ef98803`: 80 MCU-only resets during I2C traffic with
   the LDC powered and 175 active-cancel and deadline cases on both stacks.
-- The owner integration guide now says that the first transaction after an
-  MCU-only reset can fail when the reset interrupted a read, and that the
-  owner should allow one retry of the initialization.
-- The evidence summaries now list only the runs that a current statement
-  depends on; the report index lists the others.
 
 ## [4.0.0] - 2026-12-07
 
-### Breaking changes
+### Added
+
+- General C++17 integration instructions and portable owner-deadline,
+  raw-count storage, and ambiguous-NACK requirements.
+- HIL live mode matrix and sensor/no-sensor soaks for Arduino and native
+  ESP-IDF, with strict per-channel/per-sample evidence validation.
+- Bounded manual HIL procedures with pass criteria for sensor mapping, INTB,
+  SD, power/restart, address/variant, cancellation, and shared-bus faults.
+- Standalone compilation of every packaged public header, packaged version
+  and ESP-IDF input checks, and time limits for package-consumer checks.
+- ESP-IDF I2C procedure for this chip in `docs/IDF_PORT.md`: bus
+  requirements from the datasheet, new-master bus and device setup, the
+  ESP32-S3 400 kHz timing correction with its bench evidence, local native
+  builds, hardware bring-up, and how to diagnose speed-dependent failures.
+- Repository-only implementation promptsets in `docs/prompts/` for the
+  wake-freshness, pending-conversion naming and boot-console findings, with
+  their resolution records. The hygiene check allows that directory;
+  `idf_component.yml` excludes it.
+- Opt-in `esp32s3_likal_head` PlatformIO environment for an ESP32-S3 with a
+  Likal_coils sensor head: LDC1612 at `0x2A`, main coil on CH0 and reference
+  coil on CH1 scanned in sequence, external 24 MHz clock. Its drive code and
+  sensor bounds are free-air bench values. Example-only.
+- Opt-in settings for running the native ESP-IDF example on a native-USB
+  ESP32-S3 fixture: `sdkconfig.defaults.usb_serial_jtag` selects the USB
+  Serial/JTAG console (the example then installs its driver, which `select()`
+  input needs), and `sdkconfig.defaults.likal_head` selects a new menuconfig
+  profile with the Arduino `esp32s3_likal_head` values. On the USB
+  Serial/JTAG console the example flushes each prompt with `fflush()` and
+  `fsync()`, which waits at most about 50 ms; without it the prompt, which has
+  no trailing newline, stayed in the driver and the HIL runner timed out on
+  its first command. The default build is unchanged.
+
+### Changed
+
+**Breaking changes**
 
 - Renamed the package, GitHub repository, include directory, namespace and
   driver class from `LDC1614` to `LDC161x`. The generated `Version.h` macros
@@ -100,37 +137,17 @@ differs from 4.0.0 only in the reported version.
   `NEWER_CONVERSION_PENDING` instead of `DATA_LOST` in `quality_names`; the
   CLI contract and the HIL runner require the new names.
 
-### Added
-
-- General C++17 integration instructions and portable owner-deadline,
-  raw-count storage, and ambiguous-NACK requirements.
-- HIL live mode matrix and sensor/no-sensor soaks for Arduino and native
-  ESP-IDF, with strict per-channel/per-sample evidence validation.
-- Bounded manual HIL procedures with pass criteria for sensor mapping, INTB,
-  SD, power/restart, address/variant, cancellation, and shared-bus faults.
-- Standalone compilation of every packaged public header, packaged version
-  and ESP-IDF input checks, and time limits for package-consumer checks.
-- ESP-IDF I2C procedure for this chip in `docs/IDF_PORT.md`: bus
-  requirements from the datasheet, new-master bus and device setup, the
-  ESP32-S3 400 kHz timing correction with its bench evidence, local native
-  builds, hardware bring-up, and how to diagnose speed-dependent failures.
-- Repository-only implementation promptsets in `docs/prompts/` for the
-  wake-freshness, pending-conversion naming and boot-console findings, with
-  their resolution records. The hygiene check allows that directory;
-  `idf_component.yml` excludes it.
-- Opt-in `esp32s3_likal_head` PlatformIO environment for an ESP32-S3 with a
-  Likal_coils sensor head: LDC1612 at `0x2A`, main coil on CH0 and reference
-  coil on CH1 scanned in sequence, external 24 MHz clock. Its drive code and
-  sensor bounds are free-air bench values. Example-only.
-- Opt-in settings for running the native ESP-IDF example on a native-USB
-  ESP32-S3 fixture: `sdkconfig.defaults.usb_serial_jtag` selects the USB
-  Serial/JTAG console (the example then installs its driver, which `select()`
-  input needs), and `sdkconfig.defaults.likal_head` selects a new menuconfig
-  profile with the Arduino `esp32s3_likal_head` values. On the USB
-  Serial/JTAG console the example flushes each prompt with `fflush()` and
-  `fsync()`, which waits at most about 50 ms; without it the prompt, which has
-  no trailing newline, stayed in the driver and the HIL runner timed out on
-  its first command. The default build is unchanged.
+- Hardware evidence under `docs/reports/` is now short Markdown reports only;
+  raw runner JSON and serial transcripts are kept outside the tree. The
+  2026-08-04 raw transcripts and runner JSON were replaced by reports that
+  keep their facts, byte counts and SHA-256 and name the commit from which
+  the raw files can be recovered. New reports cover the 2026-12-04,
+  2026-12-05 and 2026-12-07 ESP32-S3 + LDC1612 runs, including the 12-hour
+  soak and the `1992a80` gates on the Arduino and native ESP-IDF examples,
+  and `docs/HIL_VALIDATION.md` describes the current evidence per fixture.
+- Unified author, copyright and contact metadata: THYMOS Solution s.r.o.,
+  Jan Havelka, info@thymos.cz. `library.json` now names the GitHub repository
+  as its homepage.
 
 ### Fixed
 
@@ -232,20 +249,6 @@ differs from 4.0.0 only in the reported version.
   did not start. The JSON `transcript_capture` field records whether the
   transcript was streamed, the limits, and whether the in-memory copy is
   complete. Without `--raw-transcript-out` the 128 MiB limit remains.
-
-### Changed
-
-- Hardware evidence under `docs/reports/` is now short Markdown reports only;
-  raw runner JSON and serial transcripts are kept outside the tree. The
-  2026-08-04 raw transcripts and runner JSON were replaced by reports that
-  keep their facts, byte counts and SHA-256 and name the commit from which
-  the raw files can be recovered. New reports cover the 2026-12-04,
-  2026-12-05 and 2026-12-07 ESP32-S3 + LDC1612 runs, including the 12-hour
-  soak and the `1992a80` gates on the Arduino and native ESP-IDF examples,
-  and `docs/HIL_VALIDATION.md` describes the current evidence per fixture.
-- Unified author, copyright and contact metadata: THYMOS Solution s.r.o.,
-  Jan Havelka, info@thymos.cz. `library.json` now names the GitHub repository
-  as its homepage.
 
 ## [3.2.0] - 2026-09-09
 
@@ -603,7 +606,7 @@ differs from 4.0.0 only in the reported version.
 - A transport failure that may have committed a write remains explicitly
   indeterminate and is never converted to success by a blind retry.
 
-### Validation limits
+**Validation limits**
 
 - Existing ESP32-S2/COM8 chip-only artifacts were produced against v2. They do
   not validate v3 IDs, deadlines, cancellation, result delivery, applied-state
@@ -714,7 +717,7 @@ differs from 4.0.0 only in the reported version.
 - Channel cache and calculation helpers now reject channels outside the configured LDC1612/LDC1614 channel count.
 - Recovery identity mismatches now update health counters/state instead of returning a semantic failure with a healthy driver state.
 
-### Validation limits
+**Validation limits**
 
 - Local pure ESP-IDF builds require `idf.py` or CI logs and must not be inferred
   from PlatformIO Arduino builds.
