@@ -2,9 +2,9 @@
 
 | Item | Value |
 | --- | --- |
-| Verdict | `PASS`: every command that names channel 2 or 3 was rejected, 2,200 commands over 40 rounds, with zero I2C transfers; both 124-command sensor gates passed |
+| Verdict | The script reported 2,200 expected rejections over 40 rounds with zero counted transfers in the rejection windows. Both 124-command sensor gates passed. |
 | Runs (UTC) | 2026-12-10 15:46-15:51 |
-| Firmware | `02dfa88`, clean, library 4.0.0. The library and example code are the same as `ef98803` and `v4.0.0`; later commits change only documentation, CI and the host runner. Built from a clean clone because the working checkout had an unrelated uncommitted `idf_component.yml` change |
+| Firmware | Clean `02dfa88`, library 4.0.0. The driver and example sources match `ef98803`. Only comments changed in those sources since `v4.0.0`. The runner source at `02dfa88` includes the prompt fix. A clean clone avoided an unrelated local `idf_component.yml` edit. |
 | Images | COM3: `examples/esp_idf/basic` with ESP-IDF v6.0.2, `sdkconfig.defaults.usb_serial_jtag` and `sdkconfig.defaults.likal_head`. COM18: `01_basic_bringup_cli`, environment `esp32s3_likal_head`, pioarduino 55.03.311, arduino-esp32 3.3.11, ESP-IDF v5.5.5 |
 | Fixture | Both F2 boards: LDC1612 at `0x2A`, CH0 main coil, CH1 reference coil, 24 MHz CLKIN, free air, 400 kHz, 50 ms transfer timeout ([fixtures](../README.md#fixtures)) |
 | Before the runs | Both boards had run another project's firmware. Both were reflashed with the images above; the gates were the first commands after boot |
@@ -19,25 +19,28 @@ v6.0.2 --startup-delay-s 8`. This is the
 [`ef98803` gate](../20261208/gates-ef98803-com3-com18.md) without the mode
 matrix and the protocol, reset and bus-frequency stress groups.
 
-| Run | Board | Commands | Final `drv` transfers | CH0 sample rate (20 samples) |
+| Run | Board | Commands | Last `drv` snapshot | CH0 sample rate (20 samples) |
 | --- | --- | --- | --- | --- |
 | Native ESP-IDF 6.0.2 gate | COM3 | 124/124 | 163, 0 failures | 9.9 Hz |
 | Arduino gate | COM18 | 124/124 | 631, 0 failures | 124 Hz |
 
+The last `drv` snapshot preceded `initdrive 0` on each stack.
 Both runs parsed the firmware identity `02dfa88` clean and MANUFACTURER_ID
 `0x5449`, DEVICE_ID `0x3055`.
 
 ## Channel 2 and 3 rejection
 
-Method: temporary host script `channel_reject_test.py`, kept with the raw
-files. The bound profile is LDC1612 with CH0 and CH1 selected and applied
-(`APPLIED_ACTIVE`). Each round runs `xfer reset`, then 55 commands that name
-channel 2 or 3, each checked for its exact rejection text and for no admitted
-asynchronous work, then `profile show` (staged profile unchanged) and
-`xfer assert 0 0 0 0` (no write, write-read or discovery transfer). There
-were 20 rounds per board.
+The temporary host script was `channel_reject_test.py`. The bound
+profile was LDC1612 with CH0 and CH1 selected and applied
+(`APPLIED_ACTIVE`). Each of 20 rounds per board started with `xfer reset`.
+The script checked rejection text and absence of scheduled work for 55
+commands involving unavailable channels or modes. It then checked
+`profile show` for staged changes and `xfer assert 0 0 0 0` for write,
+write-read and discovery counts. The table groups command families.
+The summary does not enumerate all 55 invocations or establish that each
+argument was tested on both unavailable channels.
 
-| Commands per round | Rejected by | Rejection |
+| Command families | Rejected by | Rejection |
 | --- | --- | --- |
 | `read 0x04`, `0x08`, `0x0C`, `0x07`, `0x0B`, `0x0F` | driver, `startAcquire()` | `INVALID_PARAM`, "Acquisition mask must be configured and nonzero"; `read` result `FAILED code=3` |
 | `reg` of DATA2/DATA3 (`0x04`-`0x07`, with `confirm`), RCOUNT2/3, OFFSET2/3, SETTLECOUNT2/3, CLOCK_DIVIDERS2/3, DRIVE_CURRENT2/3 | driver, `readRegister16()` | `INVALID_PARAM`, "Register is unavailable on LDC1612" |
@@ -45,9 +48,9 @@ were 20 rounds per board.
 | `timing 0x04`, `0x08`, `0x0C` | driver timing helper | `INVALID_PARAM`, "Timing mask must be configured and nonzero" |
 | `watch 0x04 1`, `stress 1 0x08`, `soak 1 0x0C` | example CLI session | `INVALID_PARAM`, "Session mask must be configured" |
 | `mode single 2`/`3`, `mode seq 3`/`4`, `rcount`, `settle`, `findiv`, `frefdiv`, `offset`, `drive`, `sensorbounds` on channel 2 or 3 | example CLI staging | "channel N is unavailable on LDC1612" or "LDC1612 sequential mode supports exactly 2 channels" |
-| `samplerate`, `initdrive`, `freq`, `last` on channel 2 or 3 | example CLI parsing | usage text |
+| `samplerate`, `initdrive`, `freq`, `last` (batch cached) on channel 2 or 3 | example CLI parsing | usage text |
 
-| Board | Rounds | Commands | Rejection text mismatches | Rounds with a transfer | Staged profile changed |
+| Board | Rounds | Negative commands | Rejection text mismatches | Rounds with a counted transfer | Staged profile changed |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | COM3, native ESP-IDF 6.0.2 | 20 | 1,100 | 0 | 0 | 0 |
 | COM18, Arduino | 20 | 1,100 | 0 | 0 | 0 |
@@ -59,19 +62,25 @@ fresh on both channels without error, and `samplerate 0 20` and
 
 ## What it shows and what it does not
 
-- Shows that the driver refuses LDC1614-only registers and channel 2/3
-  acquisition and timing masks on an LDC1612 before any I2C transfer, and
-  that the example CLI refuses channel 2/3 arguments before staging them.
-- The CLI checks come first for staged configuration edits, so on hardware
-  they do not reach the driver's configuration validation. The driver's
-  rejection of a channel 2/3 configuration for an LDC1612 is covered by the
-  native unit tests, not by this run.
-- Does not test an LDC1614 or channels 2 and 3 with sensors.
+- The [driver](../../../src/LDC161x.cpp) rejects unavailable registers
+  for LDC1612. Acquisition and timing require a subset of the configured
+  mask. Those mask checks alone cannot distinguish an unavailable channel
+  from an unselected physical one.
+- The [Arduino](../../../examples/common/Ldc161xCli.cpp) and
+  [ESP-IDF](../../../examples/esp_idf/basic/main/Ldc161xIdfCli.cpp)
+  examples reject the staged inputs before driver configuration validation.
+  The zero counts refer to the instrumented transfer paths during each
+  rejection window. No bus capture verifies electrical silence.
+- [Native tests](../../../test/test_basic.cpp) reject an LDC1612 profile
+  with CH2 selected. The bench did not test LDC1614 or sensor operation
+  on CH2 or CH3.
 
 ## Raw files
 
-Not in the repository; kept on the bench host in
-`C:\esp\build\hil\ldc161x-02dfa88\`; the scripts are in `scripts\`.
+The original report lists the bench archive at
+`C:\esp\build\hil\ldc161x-02dfa88\` with scripts under `scripts\`.
+The archive was unavailable for this review. Sizes and hashes below are
+the original records.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |

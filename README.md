@@ -93,21 +93,18 @@ Link that object with your application. The core requires no framework SDK,
 PlatformIO runtime, exceptions, or RTTI. The repository's root CMake file is
 the ESP-IDF component entry point, not a requirement for other build systems.
 
-Both maintained ESP32 examples share one example-owned transport on the
-ESP-IDF new-master I2C driver in `examples/esp32/`. On ESP-IDF 5.5, which the
-pinned Arduino platform uses, an ordinary NACK and several controller faults
-all return `ESP_ERR_INVALID_STATE` (`259`). ESP-IDF 6 reports a NACK as
-`ESP_ERR_INVALID_RESPONSE` (`264`); see the
-[official migration note](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s2/migration-guides/release-6.x/6.0/peripherals.html#i2c-master-driver-updates).
-The example transport maps either code from a transaction to `I2C_ERROR` with
-the raw code as detail, never by itself to a failed bus. Its explicit
-`busrecover` command is example policy, not part of the core; see
-[I2C owner integration](docs/I2C_INTEGRATION.md) for the
-controller-reconstruction contract and why an address ACK is not device
-admission. On ESP32-S3 at 400 kHz the transport also corrects the SDA hold and
-SCL low times that ESP-IDF programs; an application with its own bus owner
-needs the same correction or a clock of 355 kHz or less. See
-[Native ESP-IDF integration](docs/IDF_PORT.md).
+Both ESP32 examples use the ESP-IDF new-master I2C transport in
+`examples/esp32/`. A failed synchronous transaction may return
+`ESP_ERR_INVALID_STATE` (259 on the pinned Arduino SDK) or
+`ESP_ERR_INVALID_RESPONSE` (264 on the tested native SDKs). The examples
+map either to `I2C_ERROR` and keep the raw detail. The code alone cannot
+identify a NACK phase or a stuck bus. See [I2C owner integration](docs/I2C_INTEGRATION.md)
+for the example's `busrecover` policy and device admission checks.
+
+On ESP32-S3 the transport adjusts the programmed SDA hold and SCL low
+times. Verify the actual signals for your board, clock and bus owner.
+[Native ESP-IDF integration](docs/IDF_PORT.md) gives the SDK source links
+and the tested timing settings.
 
 ## Device feature coverage
 
@@ -305,11 +302,10 @@ The device has destructive read behavior:
 For that reason acquisition always reads STATUS before DATA and keeps both
 STATUS snapshots. DATAx is read MSB before LSB. When STATUS-after shows
 `UNREADCONVx` for a channel the job just read, the batch sets that channel in
-`newerConversionPending` and its sample carries `NEWER_CONVERSION_PENDING`: a
-newer conversion completed after the coherent DATAx_MSB/LSB read. Nothing was
-lost, and the captured pair stays valid. The flag cannot detect an unread
-conversion that was overwritten before the read, so its absence does not prove
-that every conversion was captured.
+`newerConversionPending` and its sample carries `NEWER_CONVERSION_PENDING`.
+A result is unread again at STATUS-after. This alone leaves the captured
+pair's validity unchanged. The bit cannot say whether the newer conversion
+preceded the LSB read or how many results were overwritten.
 
 Fresh under-range zero and over-range `0x0FFFFFFF` are classified even when
 the corresponding reporting routes are disabled; a stale zero is not reported
@@ -357,17 +353,14 @@ bus, toggle application GPIOs, apply backoff, or declare a device offline.
 Matching identity after return is not treated as proof that configuration
 survived; initialization replays the complete desired profile.
 
-Entering sleep is destructive to conversion evidence: DATA values, latched
-error status, and INTB assertion are no longer available. Sleep does not clear
-`UNREADCONVx`: on an LDC1612 a flag set before sleep was still set while
-asleep. `startWake()` therefore reads `DATAx_MSB` and then `DATAx_LSB` of
-every physical channel while the chip is still asleep. The MSB read clears the
-flag; the LSB read completes the pair, because an MSB read alone left the low
-word of a later post-wake sample reading `0x0000` on an LDC1612. Then it
-writes the waking CONFIG value. After wake, an acquisition reports a channel
-fresh only once a conversion on it has completed; until then it reports the
-selected channels stale instead of presenting the sleep-cleared zero as a new
-sample.
+Sleep clears DATA, latched error status and INTB assertion. On the F2
+LDC1612, unread flags remained set in sleep until the corresponding MSB
+reads. `startWake()` reads each physical channel's `DATAx_MSB` and
+`DATAx_LSB` while asleep, then writes the waking CONFIG value. This
+drains pre-sleep flags before using them to decide freshness. In a small
+F2 comparison, an MSB-only drain preceded zero low words on the first
+delayed post-wake read. The paired drain did not show that pattern.
+The internal cause was not measured.
 
 Do not infer a stuck shared bus from ESP-IDF 5.5.x raw detail 259 or retry only
 the failed register. If controller reconstruction and idle-high lines do not
@@ -377,12 +370,12 @@ device-local reset, wait at least 2 ms after SD is released, and then run full
 initialization. Without that hardware, a true LDC rail cycle is the safe
 recovery boundary.
 
-Also qualify an MCU-only reset while the LDC rail remains powered. On fixture
-F1 (ESP32-S2, LDC1614), an LDC that answered before an MCU upload and reboot
-refused combined reads afterward until its rail was cycled. The electrical
-cause was not captured. Where the hardware allows it, hold SD asserted through
-MCU boot, release it, wait the data-sheet wake interval, and run one full
-initialization.
+Also qualify an MCU-only reset with the LDC powered. On F1 (ESP32-S2,
+LDC1614), discovery failed after an upload and reboot. A separate run
+after a reported rail cycle passed. Neither the initiating event nor the
+rail waveform was captured. Where the hardware permits, qualify holding
+SD asserted through MCU boot, waiting the specified interval after release
+and running a full initialization.
 
 A configuration write that could have reached hardware records full
 `ConfigFault` provenance: original `Status`, job and phase, register, channel,
@@ -430,7 +423,12 @@ The maintained Arduino and native ESP-IDF examples expose the same fixed-memory
 diagnostic surface through independent framework-local implementations. A
 host-only manifest checks their command tables, aligned 32-column ANSI help,
 safety confirmations, stable evidence records, and key output fields for exact
-parity.
+parity of the checked fields.
+
+**Known issue in both CLIs.** After a profile commit, `last` can show an
+old batch with a frequency or range verdict computed from the new profile.
+Save the original result or read a fresh batch after replay. See the
+[host reproduction](https://github.com/janhavelka/LDC161x/blob/main/docs/functional-audit-2026-12-25.md).
 
 Commands cover lifecycle/jobs, complete desired configuration, acquisition and
 cached batches, STATUS/INTB/SD visibility, every persistent configuration
@@ -506,36 +504,27 @@ ignored; edit the source Markdown or public headers, never generated HTML.
 
 ## Hardware evidence
 
-Native tests, builds, and contract checks are software results, not hardware
-evidence. Two bench fixtures have short reports, indexed in the
-repository-only
-[report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md):
+The [report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) covers 20 runs and bench records.
+Six August records were checked against raw files in Git history.
+December figures come from the retained reports. Their bench files
+were unavailable for independent replay.
 
-- F2: two ESP32-S3 boards with a Likal_coils head (LDC1612 at `0x2A`, coils
-  on CH0 and CH1 in free air, 24 MHz CLKIN, INTB and SD not used). The latest
-  firmware, clean `02dfa88`, completed a 12-hour CH0+CH1 sequential-batch soak
-  with the native ESP-IDF example on ESP-IDF 6.0.2 and with the Arduino
-  example (no failed cycle and no transport failure in about three million
-  transfers), then passed the 185-command sensor gate and the lifecycle matrix
-  on both, and rejected every channel 2/3 command without an I2C transfer.
-  Clean `ef98803` recovered from 80 MCU-only resets during I2C traffic with the
-  LDC powered (each with at most one failed `init`) and passed 175
-  active-cancel and deadline cases. Earlier gates and the runner-driven
-  12-hour soak on `776a20c` are in the report index. `1992a80` has the 4.0.0
-  library and example code, and `ef98803` and `02dfa88` differ from it only in
-  comments. No run used firmware built from a release commit.
-- F1: an ESP32-S2 with an LDC1614 and no sensors, running library 3.1.0. Clean
-  `e4d0436` passed a 187-command non-reset matrix and a one-hour non-reset
-  soak (2,926 cycles, no failures or resets). These runs predate later
-  behavior fixes and do not validate the current driver. On `5e3199e` the
-  MANUFACTURER_ID read after a RESET_DEV write failed; that failure is
-  unresolved.
+- **F2, ESP32-S3 with two LDC1612 coils.** At `02dfa88` the native example
+  on COM3 and Arduino on COM18 completed 12-hour soaks with 218 cycles,
+  62,700 fresh two-channel paced batches and no recorded transfer failures
+  in 2,995,034 attempts. Unpaced stress reads included stale or invalid
+  results. Both stacks passed the final sensor and lifecycle gates.
+  Separate checks reported 2,200 rejections involving unavailable channels
+  or modes. At `ef98803` eight of 80 reset trials needed another `init`.
+  Of 175 cancellation and deadline trials, 123 cancelled or timed out,
+  51 succeeded and one write failed.
+- **F1, ESP32-S2 with an unpopulated LDC1614 sensor interface.** On library
+  3.1.0, `e4d0436` passed a reduced 187-command matrix and a 2,926-cycle
+  soak without RESET_DEV. The read failure after RESET_DEV at `5e3199e`
+  and failed discovery following an MCU upload remain unexplained.
 
-No report covers an LDC1614 with sensors or acquisition on channels 2-3,
-address `0x2B`, INTB or SD, unplug and replug, a stuck bus, drive-current
-tuning, or an ESP32-S2 with sensors. Each result covers only its own fixture and commit and is not
-acceptance for a product. A successful native test or firmware build says
-nothing about target hardware suitability; see
-[HIL validation](docs/HIL_VALIDATION.md) and
-[Validation status](docs/VALIDATION_STATUS.md) before making a deployment
-claim.
+No report identifies a release commit as its tested firmware. Coverage
+still excludes LDC1614 sensor readings, an installed device at `0x2B`,
+INTB and SD operation, controlled bus faults and measured coil tuning.
+See [HIL validation](docs/HIL_VALIDATION.md) and
+[validation status](docs/VALIDATION_STATUS.md) for deployment checks.

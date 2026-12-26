@@ -36,11 +36,11 @@ field. Source: datasheet, pp. 14, 38, 47. Reading `DATAx_MSB` also clears the
 channel's `STATUS.UNREADCONVx` flag (datasheet, p. 48); a STATUS read does not
 (bench; see `06_modes_interrupts_status_and_faults.md`).
 
-Bench note (LDC1612, not in the datasheet): a `DATAx_MSB` read without its
-`DATAx_LSB` read leaves the channel's low word pending. If a later conversion
-then overwrites an unread result, the next `DATAx_MSB`/`DATAx_LSB` pair
-returns `DATAx_LSB = 0x0000` with a valid MSB. Complete every pair. Source:
-[wake LSB latch bench report](../../reports/20261207/wake-lsb-latch-bench-com3.md).
+Complete each pair. The [LDC1612 wake comparison](../../reports/20261207/wake-lsb-latch-bench-com3.md)
+recorded `DATAx_LSB = 0x0000` on both channels in two delayed first reads
+after MSB-only drains. A paired drain and a case without pre-wake DATA
+reads each yielded nonzero low words. The comparison did not measure
+the number of intervening conversions or establish an internal cause.
 
 ## Data Result Assembly
 

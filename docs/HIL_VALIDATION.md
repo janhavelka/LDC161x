@@ -2,19 +2,18 @@
 
 This document defines the HIL procedure and evidence expected before release or
 field-readiness claims. Short reports of the reviewed runs are indexed under
-[`docs/reports/`](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md);
-the raw runner JSON and transcripts are kept outside the repository tree.
+[`docs/reports/`](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
+August raw files are in Git history. December archives were unavailable for review.
 
 ## Current hardware evidence
 
-Two fixtures have reports: F1 (ESP32-S2, LDC1614 without sensors, library
-3.1.0 firmware) and F2 (ESP32-S3 with a Likal_coils LDC1612 head, 4.0.0
-library code; latest firmware `02dfa88`). [Validation status](VALIDATION_STATUS.md#reported-hardware-evidence)
-summarizes the results and what is not covered; the Validation Matrix below
-gives the result for each test. Each result covers only its own fixture,
-firmware revision and command set. It does not qualify another PCB, its LC
-sensors, or later code changes. Host parser tests and dry runs exercise
-tooling only.
+F1 used an ESP32-S2 and an LDC1614 without sensors. Its example firmware
+used library 3.1.0. F2 used two ESP32-S3 boards with Likal_coils LDC1612
+heads. The latest reported F2 firmware was `02dfa88`.
+[Validation status](VALIDATION_STATUS.md#reported-hardware-evidence) distinguishes
+the rechecked August files from December bench summaries. Each matrix entry
+below covers the named fixture, firmware and commands. Host parser tests and
+dry runs exercise tooling only.
 
 ## Runner usage
 
@@ -50,10 +49,10 @@ acquisition, invalidation/re-initialization, confirmed diagnostic write
 followed by full replay, confirmed controller-only bus recovery with the
 required state check and re-initialization, end/bind/re-initialization, idle
 cancellation, true self-test, and pure helpers. With `--include-stress`, it
-also runs bounded protocol-only stress. Every asynchronous command
-prints `CLI scheduled: command=<name> session=<id>` and exactly one correlated
-terminal `CLI result`. A prompt or immediate in-progress status is never a
-pass. With no LC sensor, acquisition and stress validate transport, protocol,
+also runs bounded protocol-only stress. For scheduled work the runner
+expects a `CLI scheduled` record and one correlated terminal `CLI result`.
+An already-active `wake` may complete immediately. A prompt or an
+in-progress status alone cannot pass. With no LC sensor, acquisition and stress validate transport, protocol,
 state, and error reporting only. They do not validate conversion accuracy,
 channel physics, fresh sensor cadence, or drive suitability.
 
@@ -96,7 +95,8 @@ re-admit every required peer; do not copy the single-device example as a
 general shared-bus policy.
 
 For a time-bounded no-sensor soak, request the duration explicitly. The soak
-keeps the port open, executes only complete cycles, and ends every cycle awake:
+keeps the port open and counts completed cycles ending awake. An error
+can leave a partial cycle, which the runner records separately.
 
 ```sh
 python tools/ldc161x_hil_runner.py --profile arduino --fixture no-sensor --port "<port>" --operator "<name>" --board "<exact board/fixture>" --expected-target esp32s2 --expected-firmware-commit "<flashed Git SHA>" --include-long-soak --soak-duration-s 3600 --soak-cycle-delay-s 1 --json-out hil-soak.json --raw-transcript-out hil-soak.serial.txt
@@ -107,10 +107,12 @@ the open reset-adjacent failure, use `--skip-default-commands`, supply an
 explicit non-reset base sequence, and opt in with `--allow-reduced-soak-gate`;
 label the artifact `custom_reduced`. An unconfirmed `resetreapply` may appear
 only as an invalid-input test that proves zero-I2C rejection. Never describe a
-reduced non-reset soak as RESET_DEV qualification. The one-hour F1 soak is
-such a reduced run, and no no-sensor run has passed the complete default
-no-sensor gate. The F2 sensor soaks ran after the complete default sensor
-gate.
+reduced non-reset soak as RESET_DEV qualification. The F1 one-hour soak
+used this reduced gate. No retained F1 run passed the full default matrix.
+The populated F2 boards later passed the 97-command lifecycle plan with
+`--fixture no-sensor` and invalid inputs. F2 runner-driven CH0 soaks
+followed sensor gates. The `02dfa88` two-channel soaks used a separate
+script after 124-command gates and preceded the final 185- and 97-command runs.
 
 The runner first requires every base-matrix command and firmware identity check
 to pass. It will not spend an hour soaking an ambiguous candidate. The fixed
@@ -123,10 +125,16 @@ startup banners, incomplete cycle, and worst command latency. Raw output is
 journaled and flushed after startup and every command; a serial or close-time
 exception after target payload produces an explicit failed artifact instead of
 discarding the run. A serial exception, unexpected reset, or command failure
-is not converted into a pass. The explicit no-sensor classifier permits LDC
-under/over-range, watchdog, amplitude, or zero-count flags only after the
-command's structured response and successful transport status are present; it
-never permits an I2C, identity, timeout, or nonzero-status failure.
+is not converted into a pass. On a no-sensor fixture, acquisition can report
+under/over-range, watchdog, amplitude or zero-count flags with a valid
+structured response and successful transport. These flags do not excuse
+a command or identity failure.
+
+`discover` evaluates both candidates. The runner requires an identity
+match and reconciles each address with the summary. It permits a failed
+read on the other address with `I2C_ERROR` (code 14, also requiring
+detail 259 on Arduino). This explains why a passing gate can contain
+a failed `0x2B` read.
 
 If no serial port and real LDC1614/LDC1612 hardware are supplied, the runner
 reports `NOT_RUN`. It must not be interpreted as a pass.
@@ -271,7 +279,7 @@ Run these only when hardware and operator setup explicitly support them:
 - `--include-stress` runs the bounded cooperative `stress`, confirmed
   `stress_mix`, protocol-complete `stress_id`, and short CLI `soak` sessions
   for either firmware profile; `--stress-count` sets the iteration count
-  (default 10). A no-sensor run proves protocol/transport stability only.
+  (default 10). A no-sensor run checks protocol and transport behavior for that run only.
 - `--include-reset-stress` appends the confirmed bounded `stress_reset`
   session: repeated reset-and-reapply jobs, each writing `RESET_DEV` and
   replaying the complete profile. It is accepted on sensor and no-sensor
@@ -299,9 +307,9 @@ Run these only when hardware and operator setup explicitly support them:
   the staged/live profile.
 - `--sample-rate-count` appends a counted freshness-gated acquisition session only for a
   sensor-equipped fixture. Every requested sample must be fresh, valid,
-  in-range, and non-error; otherwise acceptance fails. `newer_pending=1` is
-  reported but accepted: it means a newer conversion completed after the
-  coherent DATA read, not that the sample read was lost.
+  in-range and free of errors. `newer_pending=1` alone is accepted.
+  The selected channel was unread again at STATUS-after. The bit gives
+  no count of missed conversions or timing relative to the LSB read.
 - SD shutdown/wake if SD is wired and controlled.
 - INTB observation if INTB is wired to a host GPIO or analyzer.
 - Unplug/replug or induced NACK.
@@ -367,7 +375,7 @@ it does not prove a pin voltage, waveform, current, or sensor response.
 
 | Procedure | Setup and bounded action | Pass condition |
 | --- | --- | --- |
-| Sensor and channel mapping | Populate the selected channels with characterized coils. Run each legal mode with `--include-mode-matrix`, then move one target at a time over the documented range. Record raw counts, computed frequency, reference clock, and an independent frequency/amplitude measurement. | Each intended channel responds; all accepted samples are fresh, valid, within the declared bounds, and free of error evidence. `newer_pending` (a newer conversion completed after the coherent DATA read) is reported, not a failure. Measured amplitude and accuracy meet the fixture's recorded limits. |
+| Sensor and channel mapping | Populate the selected channels with characterized coils. Run each legal mode with `--include-mode-matrix`, then move one target at a time over the documented range. Record raw counts, computed frequency, reference clock, and an independent frequency/amplitude measurement. | Each intended channel responds; all accepted samples are fresh, valid, within the declared bounds, and free of error evidence. `newer_pending` indicates an unread result at STATUS-after and alone is accepted. Measured amplitude and accuracy meet the fixture's recorded limits. |
 | Destructive reads and INTB | Enable the intended error/DRDY routes and observe active-low INTB independently. After a new conversion, compare one STATUS read with an immediate second read while no additional conversion can complete. Repeat with acquisition at the production cadence and with a deliberate bounded read delay. | The first snapshot retains the event and unread bits; the second shows the error bits and ERR_CHAN cleared unless a new event occurred, while each UNREADCONVx bit stays set until the matching DATAx_MSB read. Pin transitions and DATA/STATUS evidence agree. Sequential DRDY marks the last channel; it is not per-channel freshness. |
 | SD and power loss | With controlled SD or device power, first retain a good batch. Assert shutdown, invalidate applied state in the owner, then release SD and wait at least 2 ms before full initialization. Read back the profile, wake, and collect fresh data. | No trusted acquisition is admitted while state is unknown. Identity/replay/readback and fresh acquisition succeed after recovery. Observe SD, rail voltage, and current independently. |
 | MCU-only restart | Keep the LDC rail energized while restarting the MCU. Capture SDA, SCL, SD, ADDR, and the rail across restart, then attempt full identity and replay. Repeat the documented product startup sequence a fixed number of times. | Every admitted startup establishes identity and complete configuration before acquisition; no retained DATA is treated as fresh. A failed first transaction is accepted only if it reports its exact status, leaves the applied state `UNKNOWN`, and one further complete initialization succeeds without `busrecover`, a line clear or a rail cycle. Any other failed read or an unexplained reset fails this test. |
@@ -387,24 +395,24 @@ not exercise those timing boundaries.
 
 | Test | Safe default? | Requires hardware/operator? | Current evidence | Needed evidence |
 | --- | --- | --- | --- | --- |
-| Probe/device ID | Yes | LDC1612/LDC1614 board | F2 (LDC1612): MANUFACTURER_ID `0x5449` and DEVICE_ID `0x3055` in every sensor gate and soak, latest `02dfa88` on both stacks. F1 (LDC1614, `e4d0436`): exact identity in the 187-command matrix and every one of 2,926 soak cycles. Both variants report DEVICE_ID `0x3055` | Repeat on each production fixture and release firmware |
-| Address `0x2A` | Yes | ADDR strapped low | F2 boards on COM18 and COM3 and the F1 board, all strapped to `0x2A` | Repeat on each production board |
-| Address `0x2B` | No | ADDR strapped high or selectable | Not run. Discovery on F1 and F2 saw only the expected NACK at the unpopulated `0x2B` | Opt-in probe/read logs with a device strapped to `0x2B` |
-| LDC1612 channel bounds | Yes if LDC1612 present | LDC1612 hardware | F2: channels 0 and 1 applied, read back and sampled in single and sequential modes in every gate with the mode matrix, latest `02dfa88` on both stacks. Channel 2/3 rejection: F2 (`02dfa88`, both stacks), 2,200 commands naming channel 2 or 3 rejected with zero I2C transfers ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261210/channel-reject-02dfa88-com3-com18.md)) | Repeat on each production LDC1612 build; the runner's built-in invalid-input set checks only channel 4 |
-| LDC1614 channel config 0..3 | Yes | LDC1614 hardware | F1 only (no sensor, library 3.1.0, `e4d0436`): complete replay/readback and the cache-only limits of all four channels | Repeat with the production sensor profile on current firmware |
+| Probe/device ID | Yes | LDC1612/LDC1614 board | F2 gates recorded MANUFACTURER_ID `0x5449` and DEVICE_ID `0x3055`. F1 (`e4d0436`) recorded both IDs in the 187-command matrix and each of 2,926 soak cycles. Both variants share the ID. | Repeat on each production fixture and release firmware |
+| Address `0x2A` | Yes | ADDR strapped low | F1 and both F2 boards communicated at `0x2A`. | Repeat on each production board |
+| Address `0x2B` | No | ADDR strapped high or selectable | No populated `0x2B` test. Discovery reported combined-read errors on the unused address. | Opt-in probe/read logs with a device strapped to `0x2B` |
+| LDC1612 channel bounds | Yes if LDC1612 present | LDC1612 hardware | F2 mode matrices exercised CH0 and CH1 in single and sequential modes. At `02dfa88` the [rejection script](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261210/channel-reject-02dfa88-com3-com18.md) reported 2,200 rejections involving unavailable channels or modes and zero counted transfers in the test windows. | Repeat on each production LDC1612 build; the runner's built-in invalid-input set checks only channel 4 |
+| LDC1614 channel config 0..3 | Yes | LDC1614 hardware | F1 (`e4d0436`) replayed the no-sensor profile, checked masked readback and exercised cache limits for four channels. | Repeat with the production sensor profile on current firmware |
 | LDC1614 sensor reads 0..3 | Yes if channels populated | LDC1614 hardware/sensors | Not run: no LDC1614 sensor fixture | Mode matrix with fresh, valid, in-bounds samples on channels 0..3 |
-| Safe raw read per enabled channel | Yes | Sensors connected | F2 (LDC1612): fresh, valid, error-free, in-bounds CH0 and CH1 samples in each mode of every gate with the mode matrix and in every paced CH0+CH1 batch of the `02dfa88` 12-hour soaks. The first sample after each mode-matrix wake read DATA_LSB `0x0000` on `c52444c` and `776a20c`; the [wake LSB latch bench](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261207/wake-lsb-latch-bench-com3.md) traced it to the wake drain reading `DATAx_MSB` without `DATAx_LSB`, and every gate from `1992a80` on, with the pair drain, shows a normal first sample after every mode-matrix wake | LDC1614 channels 2-3, including the first sample after wake, and production coils |
-| Config readback | Yes | Hardware | F2: `verify` 13/13 registers after every apply in every sensor gate and in every soak cycle, latest the 75 and 143 cycles of the `02dfa88` soaks. F1 (`e4d0436`): complete replay, dump, and verification | Repeat with the production profile |
-| Reset/reapply and owner recovery | Yes | Hardware | RESET_DEV: F2 passed `stress_reset` 10/10 (RESET_DEV plus full replay) in every sensor gate with the stress groups, latest `02dfa88` on both stacks. F1 (LDC1614, no sensor) failed the MANUFACTURER_ID read right after RESET_DEV on `5e3199e` (code 14, raw detail 259) and has not been re-run. Owner recovery (`busrecover`): F1 passed 2,926 controller reconstruction and full-init cycles on `e4d0436`; F2 passed a controller rebuild followed by `init`, `wake` and `probe` in every lifecycle matrix, latest `02dfa88` on both stacks ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261210/batch-soak-12h-02dfa88-com3-com18.md)) | Re-run RESET_DEV on an LDC1614 and explain the F1 failure; at least 100 reset/reapply cycles per fixture; owner recovery with the product backend and a shared peer |
-| MCU-only reset with LDC energized | No | Hardware/analyzer | F1 (`e4d0436`): after an ESP32-S2 upload/reboot with the LDC powered, the LDC refused combined reads until a rail cycle. F2 (`ef98803`): 80 ESP32-S3 resets during I2C traffic with the LDC powered all recovered; on the Arduino example 8 of 20 resets during back-to-back identity reads made the first boot transfer fail and one plain `init` recovered ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/mcu-reset-ef98803-com3-com18.md)). Rail and bus lines were not captured on either fixture | Capture SDA/SCL/VDD/SD/ADDR across a recurrence on each product and qualify defined-SD startup |
-| Deadline/cancel/result identity | Yes | Hardware | The runner matched scheduled and terminal records, with session and operation IDs, for every asynchronous command that passed on F1 and F2; idle `cancel` passed on F1 (`e4d0436`) and in every F2 lifecycle matrix. F2 (`ef98803`): 175 active-cancel and deadline cases of initialize, apply, reset/reapply and wake on both stacks; no transfer followed any terminal result by the driver attempt counter, and applied state matched the effects that reached the device ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/cancel-deadline-ef98803-com3-com18.md)). One earlier real deadline expiry on F2 (`3623061`, console-blocked boot `init`): `TIMED_OUT` after 1 of 15 transfers, applied state `UNKNOWN`. No bus capture | SDA/SCL capture of active cancel and deadline expiry |
-| INTB behavior | No | INTB wired/observable | Not run: INTB is not connected on F2 and was not observed on F1 | Active-low push-pull behavior logs or analyzer capture |
-| SD shutdown/wake | No | SD wired/controlled | Not run: SD is held low on F2 | Shutdown/wake transcript and current/identity behavior |
-| Induced address NACK | No | Operator/fault fixture | Every `discover` on F1 (`e4d0436`) and F2 received the protocol-complete NACK at the unpopulated `0x2B`, then identified `0x2A` in the same session, and later commands passed. No phase-controlled injection | Repeat with controlled phase injection and prove the production shared peer remains usable |
+| Safe raw read per enabled channel | Yes | Sensors connected | F2 mode gates sampled CH0 and CH1. All 62,700 paced `02dfa88` batches were reported fresh and valid on both channels. First sampled frequencies on `c52444c` and `776a20c` implied zero low words after MSB-only drains. The [drain comparison](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261207/wake-lsb-latch-bench-com3.md) and paired-drain `1992a80` rows support a sequence association only. | LDC1614 channels 2-3, including the first sample after wake, and production coils |
+| Config readback | Yes | Hardware | F2 checked 13 registers at scripted points, including one verification per `02dfa88` soak cycle. F1 `e4d0436` compared 23 registers with masks. These checks cover selected bits and times. | Repeat with the production profile |
+| Reset/reapply and owner recovery | Yes | Hardware | F2 gate stress groups recorded 10/10 reset/replays. F1 `5e3199e` failed the following MANUFACTURER_ID read (code 14, detail 259). F1 `e4d0436` completed 2,926 non-reset controller rebuild and reinitialization cycles. F2 lifecycle runs exercised `busrecover` on an idle bus. | Re-run RESET_DEV on an LDC1614 and explain the F1 failure; at least 100 reset/reapply cycles per fixture; owner recovery with the product backend and a shared peer |
+| MCU-only reset with LDC energized | No | Hardware/analyzer | F1 `e4d0436` failed discovery after an upload. A later post-rail-cycle run passed. Of [80 F2 workload resets](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/mcu-reset-ef98803-com3-com18.md), 72 boot initializations passed immediately and eight needed one additional `init`. No bus or rail capture. | Capture SDA/SCL/VDD/SD/ADDR across a recurrence on each product and qualify defined-SD startup |
+| Deadline/cancel/result identity | Yes | Hardware | Scripted gates checked scheduled and terminal records. Idle cancellation passed in lifecycle checks. Of [175 F2 trials](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/cancel-deadline-ef98803-com3-com18.md), 66 cancelled, 57 timed out, 51 succeeded and one write failed. The two driver counter samples one second apart matched. No wire capture. | SDA/SCL capture of active cancel and deadline expiry |
+| INTB behavior | No | INTB wired/observable | No recorded INTB observation on either fixture. | Active-low push-pull behavior logs or analyzer capture |
+| SD shutdown/wake | No | SD wired/controlled | No recorded SD control test on either fixture. | Shutdown/wake transcript and current/identity behavior |
+| Induced address NACK | No | Operator/fault fixture | No controlled injection. Discovery checked `0x2A` before attempting `0x2B`. The unused address returned errors consistent with a NACK. The failing byte was unobserved. | Repeat with controlled phase injection and prove the production shared peer remains usable |
 | Unplug/replug | No | Operator/fault fixture | Not run | Failure, recovery, and post-recovery read logs |
 | Stuck bus | No | Test fixture | Not run | Bounded timeout/recovery logs |
-| Bounded soak | No | Stable fixture | F2 (`02dfa88`): 12-hour CH0+CH1 sequential-batch soaks on both stacks with no failed cycle: native ESP-IDF 6.0.2 example, 75 cycles, 1,019,775 transfers; Arduino example, 143 cycles, 1,975,259 transfers ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261210/batch-soak-12h-02dfa88-com3-com18.md)). F2 (`776a20c`, Arduino example): runner-driven 12-hour CH0 soak `PASS`, 10,346 cycles, 51,730 commands, 2,849,714 transfers, 0 failures, 0.11 s worst latency. F2 (`1992a80`, native ESP-IDF 6.0.1 example): one-hour CH0 soak `PASS`, 1,479 cycles. F1 (`e4d0436`): one-hour no-sensor non-reset soak, 2,926 cycles, 32,186 commands, 0 failures, 32 ms worst latency | Production cadence and channel mask on the exact application-owned backend with shared peers; LDC1614 |
-| Drive-current tuning | No | Sensor/oscilloscope/procedure | Not run. The F2 drive code 20 comes from a bench STATUS amplitude sweep with no report or amplitude measurement | IDRIVE setting, amplitude evidence, application calibration notes |
+| Bounded soak | No | Stable fixture | F2 [12-hour runs](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261210/batch-soak-12h-02dfa88-com3-com18.md) at `02dfa88` completed 75 native and 143 Arduino cycles without a failed cycle. Only paced batches required freshness on both channels. Earlier CH0 soaks and the F1 non-reset soak are listed in [validation status](VALIDATION_STATUS.md#reported-hardware-evidence). | Production cadence and channel mask on the exact application-owned backend with shared peers; LDC1614 |
+| Drive-current tuning | No | Sensor/oscilloscope/procedure | F2 used drive code 20. The `initdrive 0` and `driveua 0` checks exercise readout and calculation. No retained sweep report or amplitude measurement validates the setting. | IDRIVE setting, amplitude evidence, application calibration notes |
 
 ## Evidence Rules
 
@@ -421,9 +429,9 @@ not exercise those timing boundaries.
 - At least one raw serial transcript or logic-analyzer trace must be retained
   for production acceptance of the exact board, sensor, wiring, configuration,
   and release revision. Sensor-equipped runs exist only on F2 (latest
-  `02dfa88`). No run used firmware built from a release commit;
-  [Validation status](VALIDATION_STATUS.md#release-state) names the tested
-  commit whose code matches the release.
+  `02dfa88`). No report identifies a release commit as the tested revision.
+  [Validation status](VALIDATION_STATUS.md#release-state) compares the tested
+  sources with the release tags.
 - Standalone `*.log` files are ignored as temporary output. Name a reviewed raw
   capture `.serial.txt` and keep it with the release or bench archive.
 - Dry-run, no-port, `NOT_RUN`, and empty-payload outputs are temporary review

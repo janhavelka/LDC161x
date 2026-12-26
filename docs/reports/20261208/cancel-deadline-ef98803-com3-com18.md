@@ -2,58 +2,70 @@
 
 | Item | Value |
 | --- | --- |
-| Verdict | Bench record: in all 175 cancel/deadline cases no transfer followed the terminal result and `init` restored the device; one transport failure (a write NACK) in about 6,400 transfers on COM3 |
+| Verdict | Bench record, 175 trials. The driver attempt counters were stable across the recorded post-result checks. The following `init` succeeded in every case. One COM3 `apply` write reported `I2C_ERROR`. |
 | Runs (UTC) | 2026-12-08 15:53-16:04 |
 | Firmware | `ef98803`, clean, as in the [same-day gates](gates-ef98803-com3-com18.md): native ESP-IDF 6.0.2 example on COM3, Arduino example on COM18 |
 | Fixture | F2 boards, LDC1612 at `0x2A`, 400 kHz, 50 ms transfer timeout |
-| Method | Temporary host scripts `cancel_deadline_test.py` and `apply_repeat_test.py` (kept with the raw files). Each case schedules `init`, `wake`, `resetreapply confirm` or `apply`, then either sends `cancel` after a random delay or passes a job deadline too short to finish. The script records the terminal result, reads the transport attempt counter twice 1 s apart with no command in between, then runs `init` and `wake` |
+| Method | Temporary host scripts `cancel_deadline_test.py` and `apply_repeat_test.py`. The tested commands were `init`, `wake`, `resetreapply confirm` and `apply`. Trials requested a delayed `cancel` or a short deadline. Only `init`, `apply` and `resetreapply` accept a deadline argument. The script checked the terminal result, sampled the attempt counter twice 1 s apart, then ran `init` and `wake`. |
 
 ## Results
 
-| Run | Cases | Outcomes | Terminal after at least one transfer |
+| Run | Cases | Outcomes | Original “after at least one transfer” count |
 | --- | ---: | --- | ---: |
 | COM3 native, cancel 0-60 ms, deadline 1-8 ms | 70 | 40 `CANCELLED`, 30 `TIMED_OUT` | 30 |
 | COM3 native, cancel 0-150 ms, deadline 12-70 ms | 35 | 18 `CANCELLED`, 14 `TIMED_OUT`, 2 `SUCCESS`, 1 `FAILED` | 23 |
 | COM18 Arduino, cancel 0-10 ms, deadline 1-8 ms | 70 | 8 `CANCELLED`, 13 `TIMED_OUT`, 49 `SUCCESS` | 21 |
 
-- In all 175 cases the attempt counter did not change in the second after the
-  terminal result, and the following `init` succeeded.
-- The applied state matched what had reached the device. A job stopped before
-  any transfer, or `init` stopped during its identity reads, left the
-  previous state. `apply` or `init` stopped after a configuration write left
-  `DIRTY`. `resetreapply` stopped after the RESET_DEV write but before both
-  identity reads left `UNKNOWN`, and stopped after them left `DIRTY`. `wake`
-  cancelled during its DATA drain left the chip asleep and trusted
-  (`APPLIED_SLEEPING`).
-- `SUCCESS` means the job finished before the cancel or deadline took effect;
-  the Arduino example completes a job within a few milliseconds.
+Across both stacks there were 66 `CANCELLED`, 57 `TIMED_OUT`, 51 `SUCCESS`
+and one `FAILED` result. Only 123 trials ended in cancellation or timeout.
+The summary does not identify which outcomes the last column counts.
+For example, the Arduino row lists 21 alongside 49 successes. A `wake`
+on an already active device can also return success without scheduling
+a job. The table cannot establish the exact mid-job cancellation and
+timeout counts.
+
+Both attempt-counter readings agreed in each trial. The reported driver
+states follow the [job implementation](../../../src/LDC161x.cpp) for the
+observed stop points.
+
+- Before a transfer or partway through successful `init` identity reads,
+  cancellation or expiry retained the previous state. Completing both
+  identity reads can change `UNKNOWN` to `DIRTY`.
+- After an interrupted configuration write sequence the driver reported
+  `DIRTY`. After the reset write it reported `UNKNOWN` until both
+  identity checks completed. A subsequent stop before replay completion
+  left `DIRTY`.
+- During the `wake` DATA drain, cancellation retained `APPLIED_SLEEPING`.
+  These are software states. No independent readback established the exact
+  device contents at each interruption.
 
 ## The one transport failure
 
 On COM3, `apply 45` (45 ms deadline, after `sleep`) failed at its second
 transfer, the RCOUNT0 write (`0x08`), with code 14 `I2C_ERROR` and raw detail
-264 (`ESP_ERR_INVALID_RESPONSE`, which ESP-IDF 6.0.x returns for a NACK).
-The result carried `PARTIAL_WRITE|INDETERMINATE_WRITE`, the configuration fault
-named the phase, register and channel, the applied state became `DIRTY`, and
-the next `init` succeeded. A follow-up of 300 `sleep` plus `apply` cycles on
-each board (3,900 transfers per board) had no failure. Apart from the
-expected first-transfer failures after MCU-only resets
-([report](mcu-reset-ef98803-com3-com18.md)), no other transport failure
-occurred on either board in the runs of this day before the soaks. The cause
-is not known; there was no bus capture.
+264 (`ESP_ERR_INVALID_RESPONSE`). The [example transport](../../../examples/esp32/I2cMasterTransport.cpp)
+maps that detail to `I2C_ERROR`. The indication is consistent with a NACK.
+The result carried `PARTIAL_WRITE|INDETERMINATE_WRITE`, identified the
+phase, register and channel, and left the driver `DIRTY`. The next `init`
+succeeded. The report estimates about 6,400 transfers in the COM3 trials.
 
-## What it shows and what it does not
+A separate follow-up recorded 300 `sleep` plus `apply` cycles on each board
+with no failures. The 3,900 reported transfers per board match 300 LDC1612
+configuration replays of 13 writes. A successful replay ends asleep.
+The [MCU reset runs](mcu-reset-ef98803-com3-com18.md) had separate failures.
 
-- Shows active cancellation and deadline expiry of initialize, apply,
-  reset/reapply and wake jobs on hardware, the applied-state rules after each
-  stop point, and correct reporting of a real write failure.
-- Does not show bus silence at the wire level (the evidence is the driver's
-  transport attempt counter, not a bus capture), or the cause of the one NACK.
+## Evidence limits
+
+The counter checks cover the sampled interval. They cannot establish
+wire-level silence, the cause or electrical phase of the write failure,
+or cancellation at every transfer boundary for every command.
 
 ## Raw files
 
-Not in the repository; kept on the bench host in
-`C:\esp\build\hil\ldc161x-ef98803\`; the scripts are in `scripts\`.
+The original report lists the bench archive at
+`C:\esp\build\hil\ldc161x-ef98803\` with scripts under `scripts\`.
+The archive was unavailable for this review. Sizes and hashes below are
+the original records.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |

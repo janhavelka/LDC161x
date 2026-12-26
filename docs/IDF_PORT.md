@@ -61,8 +61,8 @@ SNOSCY9A ([local copy](reference/LDC1614_datasheet.pdf)).
   and the first address bit; either can corrupt that transaction and the next
   one (section 7.5.2).
 - Fast mode up to 400 kHz. The SCL low time must be at least 1.3 us (p. 7).
-  The datasheet gives a minimum data hold time of 0, but an LDC1612 on the
-  2026-12-04 bench board needed about 350 ns (see below).
+  TI specifies a minimum data hold time of 0 µs. The SDA hold settings
+  below describe one board and controller combination.
 - Read `DATAx_MSB` before `DATAx_LSB`. The MSB read latches the matching LSB
   and clears `UNREADCONVx` (pp. 47-48).
 - A STATUS read clears the error bits, ERR_CHAN and DRDY and de-asserts INTB.
@@ -70,11 +70,10 @@ SNOSCY9A ([local copy](reference/LDC1614_datasheet.pdf)).
   `0x404C` then `0x000C`).
 - Reset the chip with `RESET_DEV` (register `0x1C`, bit 15), never with the
   I2C general call, which reaches every device on a shared bus. The datasheet
-  gives no wait after `RESET_DEV`. On the F2 LDC1612 bench an identity read
-  immediately after the reset write passed 10/10 at 100 kHz and 10/10 at
-  400 kHz; on the F1 LDC1614 fixture the first read after `RESET_DEV` failed,
-  and that failure is still open
-  ([Validation status](VALIDATION_STATUS.md#open-items), R2).
+  gives no explicit delay here. F2 recorded successful ten-cycle reset
+  and replay groups, without a measured write-to-read interval. On F1
+  the first identity read after RESET_DEV failed. See
+  [validation status](VALIDATION_STATUS.md#open-items), R2.
 
 ### Bus and device setup
 
@@ -89,51 +88,50 @@ SNOSCY9A ([local copy](reference/LDC1614_datasheet.pdf)).
    register with one `i2c_master_transmit_receive()`: 1 byte out, 2 bytes in.
    Give every call a finite timeout (the examples use 50 ms).
 4. Identify the chip by reading `MANUFACTURER_ID` (`0x7E`, expect `0x5449`)
-   and `DEVICE_ID` (`0x7F`, expect `0x3055`) with normal combined reads. Do not
-   use `i2c_master_probe()`: it only checks for an address ACK and always uses
-   100 kHz timing, so it proves nothing about the configured speed.
-5. ESP-IDF 5.5.x returns `ESP_ERR_INVALID_STATE` for an address or data NACK
-   as well as for several controller faults. Treat it as an ambiguous failed
-   transaction, not as proof that the bus is broken. ESP-IDF 6.0.x returns
-   `ESP_ERR_INVALID_RESPONSE` for a NACK instead; re-check the raw error
-   codes whenever the ESP-IDF version changes.
+   and `DEVICE_ID` (`0x7F`, expect `0x3055`) with combined reads. An address
+   probe alone cannot establish identity or a successful register read.
+5. Check the synchronous transaction path for the exact SDK in use.
+   When the transfer status is not `I2C_STATUS_DONE`, the branch in
+   [ESP-IDF 5.5.5](https://github.com/espressif/esp-idf/blob/v5.5.5/components/esp_driver_i2c/i2c_master.c#L680-L687)
+   sets `ESP_ERR_INVALID_STATE` (259). The corresponding branch in
+   [6.0.1](https://github.com/espressif/esp-idf/blob/v6.0.1/components/esp_driver_i2c/i2c_master.c#L675-L682)
+   and [6.0.2](https://github.com/espressif/esp-idf/blob/v6.0.2/components/esp_driver_i2c/i2c_master.c#L675-L682)
+   sets `ESP_ERR_INVALID_RESPONSE` (264). Both are consistent with a NACK.
+   Neither alone identifies the failing byte or proves a stuck bus.
+   The example's `mapTransactionErr` maps both to `I2C_ERROR` and preserves
+   the raw detail. Recheck the mapping on SDK changes.
 
 ### ESP32-S3 timing at 400 kHz
 
-ESP-IDF derives the timing from the requested SCL frequency, and the driver
-API cannot change it:
+The example [transport](../examples/esp32/I2cMasterTransport.cpp#L34-L69)
+wraps `_i2c_hal_set_bus_timing()`. It calls the SDK first. On ESP32-S3 it
+then increases the programmed counts where needed to target at least
+500 ns SDA hold and 1.35 µs SCL low. It subtracts extra low cycles from
+the wait-high phase subject to a two-cycle minimum. Other targets,
+including ESP32-S2, pass through unchanged.
 
-| Target | SDA hold at 400 kHz | SCL low at 400 kHz | LDC at 400 kHz without correction |
-| --- | --- | --- | --- |
-| ESP32-S3 | 1/8 of the period: 300 ns | 1.25 us | fails every transaction |
-| ESP32-S2 | 1/4 of the period: 625 ns | 1.25 us | works |
-
-On ESP32-S3 the hold time stays at or above 350 ns only up to 355 kHz. The
-shared transport therefore corrects the timing. Its wrapper of the ESP-IDF
-HAL function `_i2c_hal_set_bus_timing()` lets ESP-IDF program its normal
-values. Then, on ESP32-S3 only, it raises the SDA hold to at least 500 ns
-and the SCL low time to at least 1.35 us. The extra low cycles come out of
-the SCL wait-high phase, so the nominal clock period does not change.
+These are programmed settings. With a nominal 50% duty cycle at 400 kHz,
+half a period is 1.25 µs, below the specified 1.3 µs minimum low time.
+Successful register reads alone cannot establish electrical compliance.
+Measure the actual timing at the LDC for each board and clock.
 
 - Every build that compiles the transport must link with
   `-Wl,--wrap=_i2c_hal_set_bus_timing`. `platformio.ini` sets it in the
   common `[env]` build flags. `examples/esp_idf/basic/main/CMakeLists.txt`
   adds it with `target_link_libraries(${COMPONENT_LIB} INTERFACE ...)`.
-  Without the flag, or if ESP-IDF renames the function, the link fails.
-- The function has the same name and signature in ESP-IDF 5.5.5, 6.0.1,
-  6.0.2 (the version CI pins) and 6.1. Recheck the wrapper whenever the
-  pinned version changes.
-- To confirm the wrapper is in a firmware image, list its symbols:
-  `xtensa-esp32s3-elf-nm firmware.elf | grep i2c_hal_set_bus_timing` must show
-  `__wrap__i2c_hal_set_bus_timing`.
-- The correction applies to every device on that bus. The TMP117 and EEPROM
-  on the bench bus worked at every setting tested.
-- An application with its own bus owner needs the same correction, or an SCL
-  clock of 355 kHz or less on ESP32-S3.
+  Verify the linked image after toolchain or SDK changes. The wrapper
+  depends on a private HAL symbol and its signature.
+- Check for `__wrap__i2c_hal_set_bus_timing` in the output of
+  `xtensa-esp32s3-elf-nm firmware.elf`. Check the call path as well.
+- The link option applies across the image. Qualify other devices and
+  controllers using the wrapped path.
 
-Bench evidence (2026-12-04, ESP32-S3 with a Likal_coils head: LDC1612 at
-`0x2A`, TMP117 at `0x4B`, EEPROM at `0x54`). The SDA hold register counts
-40 MHz cycles, and the hold time is the register value plus one cycle:
+The following table preserves a 4 December 2026 timing sweep recorded in
+this guide for an ESP32-S3, an LDC1612 at `0x2A`, a TMP117 at `0x4B` and an
+EEPROM at `0x54`. The sweep used nominal settings derived from a 40 MHz
+clock. No independent waveform or per-trial log was available for review.
+The peer results are from this sweep only. The dated LDC gates do not
+exercise those peers.
 
 | SCL | SDA hold | LDC transactions | TMP117 and EEPROM |
 | --- | --- | --- | --- |
@@ -145,15 +143,17 @@ Bench evidence (2026-12-04, ESP32-S3 with a Likal_coils head: LDC1612 at
 | 400 kHz | 350, 400, 500 or 600 ns | 20/20 each; 50/50 at 400 and 500 ns | all passed |
 | 400 kHz | 500 ns with SCL low 1.35 us (the correction) | 50/50 | all passed |
 
-With the correction at 400 kHz, every F2 sensor gate from `96399d8` to
-`02dfa88`, the 12-hour soak on `776a20c` (2,849,714 transfers) and the
-`02dfa88` 12-hour batch soaks (2,995,034 transfers on two boards) had zero
-failed driver transfers with both examples. Apart from expected first
-transfers after MCU-only resets, the only failure was one `apply` write NACK
-in about 6,400 transfers in the `ef98803` cancel/deadline run, cause unknown,
-with no bus capture ([Validation status](VALIDATION_STATUS.md#reported-hardware-evidence)).
-This is evidence for two boards of one design with free-air coils, not a
-qualification of other boards, cable lengths or pull-up values.
+The reported settings bracket a change in outcome between 325 and 350 ns
+on this fixture. They do not establish a universal 350 ns hold requirement
+or a guaranteed 355 kHz speed limit. Recheck your own clock, pull-ups,
+loading, SDK and controller.
+
+In the separate F2 Arduino `776a20c` run, `drv` rose from 840 at gate end
+to 2,849,714 at soak end. The `02dfa88` two-board soaks reported 2,995,034
+attempts with zero recorded failures. Other `ef98803` trials included
+eight first-transfer failures following MCU resets and one COM3 `apply`
+write error (detail 264). No analyzer capture identifies their causes.
+See [validation status](VALIDATION_STATUS.md#reported-hardware-evidence).
 
 ### Building the native example
 
@@ -191,7 +191,7 @@ bench profile.
 2. Run `version` and check `firmware_git`, `firmware_status=clean`, `target`,
    `idf_version` and `frequency_hz`. Run `bus` and expect `sda_level=1
    scl_level=1` with the bus idle.
-3. Run `probe`, `init`, `verify` (every register must match), `wake`, `read`
+3. Run `probe`, `init`, `verify` (check masked readback), `wake`, `read`
    and `samplerate <channel> 10`. Every command must end with
    `outcome=SUCCESS`.
 4. Run `xfer stats` and require `failures=0`.
@@ -211,9 +211,9 @@ python tools/ldc161x_hil_runner.py --profile idf --port COMx \
 
 ### If transactions fail at one bus speed
 
-1. Check whether only the LDC fails while other devices on the same bus pass
-   at the same speed. Do not use `i2c_master_probe()` or a zero-length scan
-   for this: both always run at 100 kHz.
+1. Compare complete register transactions to the LDC and other devices
+   at the same requested speed. An address-only scan cannot test the
+   repeated START or the data phase.
 2. Step the LDC device speed (`busfreq` in the CLIs) and find the highest
    speed that passes.
 3. After one transaction, read the timing that ESP-IDF actually programmed:
@@ -242,17 +242,10 @@ version recorded in the workflow, and `idf_component.yml` declares the
 matching `idf: ">=6.0.0"` component floor. The ESP-IDF component is target-independent by decision (2026-12-10): it
 is meant for ESP32-S2, ESP32-S3, ESP32-P4, ESP32-S31 and the other ESP-IDF
 targets, and `idf_component.yml` therefore declares no `targets`.
-A build on a target is not hardware evidence for it; only ESP32-S3 has
-hardware runs.
-
-The native example has hardware evidence only on F2 (ESP32-S3): with ESP-IDF
-v6.0.2, the `02dfa88` 12-hour two-channel batch soak, extended sensor gate
-and lifecycle matrix ([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261210/batch-soak-12h-02dfa88-com3-com18.md)),
-the `02dfa88` channel 2/3 rejection run, and the `ef98803` extended sensor
-gate, lifecycle matrix, MCU-only reset and active-cancel/deadline runs
-([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/gates-ef98803-com3-com18.md));
-with ESP-IDF v6.0.1, the `1992a80` sensor gate and one-hour soak, and a
-manual wake bench.
-No other hardware behavior is claimed without target logs for the exact
-variant, address, clock, sensor, INTB/SD wiring, deadline/fault procedure, and
-soak configuration.
+The [native hardware reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) cover only F2 on COM3
+(ESP32-S3, LDC1612). ESP-IDF v6.0.1 runs include the `c8ceed1` wake
+comparison and the `1992a80` gate and CH0 soak. ESP-IDF v6.0.2 runs
+include `ef98803` and `02dfa88` gates, lifecycle checks and selected
+reset, cancellation, deadline, channel rejection and soak tests.
+The separate F1 ESP32-S2 runs used Arduino. A target build adds no
+physical test coverage.

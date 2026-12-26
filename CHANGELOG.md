@@ -7,22 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Rechecked the [functional audit](https://github.com/janhavelka/LDC161x/blob/main/docs/functional-audit-2026-12-25.md)
+  and the [bench reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
+  Both example CLIs still use the current profile when displaying a cached
+  sample. Updated evidence limits and counts without changing firmware.
+
 ## [4.0.1] - 2026-12-11
 
-Patch release. No library or example code changed; firmware built from 4.0.1
-differs from 4.0.0 only in the reported version.
+The driver and executable example sources differ from 4.0.0 only in
+comments and version definitions. Builds can also embed a Git revision
+and source status.
 
 ### Changed
 
 - CI also builds the native ESP-IDF example for ESP32-P4. The ESP-IDF
   component stays target-independent by decision: `idf_component.yml` declares
-  no `targets`. Hardware evidence covers only ESP32-S3.
+  no `targets`. Native ESP-IDF hardware records cover only ESP32-S3.
 
 **Documentation**
 
-- The owner integration guide now says that the first transaction after an
-  MCU-only reset can fail when the reset interrupted a read, and that the
-  owner should allow one retry of the initialization.
+- Documented first-transfer failures after MCU-only resets and the
+  additional initialization that succeeded in the affected trials.
+  The exact transfer phase at reset was unobserved.
 - The evidence summaries now list only the runs that a current statement
   depends on; the report index lists the others.
 
@@ -44,27 +50,28 @@ differs from 4.0.0 only in the reported version.
 - The HIL runner stopped reading a response when a USB read ended in `>`
   inside usage or help text (for example `<value>` or `<count> `), then failed
   the command for a missing prompt. It now stops only at a prompt line, as its
-  classifier already required. This caused three false first-attempt failures
-  on 2026-12-08.
+  classifier already required. Three failed attempts on 2026-12-08 had
+  matching response endings. Their repeats succeeded before this change.
 - Corrected API comments in `LDC161x.h` and `LDC161x.cpp`: a STATUS read also
   clears DRDY; `sleep()` performs at most one CONFIG write, returns `OK`
   without I2C when the chip is already asleep, and leaves `DIRTY` with
   `ConfigFault` provenance after a write that may have reached the device; the
-  wake-drain note describes the pending low word. No code changed.
+  wake-drain note describes the paired read. No executable code changed.
 - Corrected the README, this changelog and the maintained guides after the
   4.0.0 release, including stale evidence counts, the ESP-IDF transport error
   code note and the MCU-only restart pass condition.
 
 **Hardware evidence**
 
-- Hardware evidence on `02dfa88`, which has the 4.0.0 library and example
-  code: a 12-hour two-channel sequential-batch soak on both stacks with no
-  failed cycle and no transport failure in about three million transfers,
-  followed by the 185-command sensor gate and the lifecycle matrix on both,
-  and the rejection of every channel 2/3 command on the LDC1612 without an I2C
-  transfer.
-- Hardware evidence on `ef98803`: 80 MCU-only resets during I2C traffic with
-  the LDC powered and 175 active-cancel and deadline cases on both stacks.
+- F2 `02dfa88` completed two 12-hour batch soaks with 218 cycles and
+  2,995,034 driver attempts without a recorded transfer failure. Both
+  boards passed the final sensor and lifecycle gates. The separate
+  channel checks reported 2,200 selected rejections with zero counted
+  transfers. The native example ran on COM3 and Arduino on COM18.
+- F2 `ef98803` recorded 80 MCU resets during workloads. Eight boot
+  initializations needed one additional attempt. Of 175 cancellation and
+  deadline trials, 66 cancelled, 57 timed out, 51 succeeded and one
+  configuration write failed.
 
 ## [4.0.0] - 2026-12-07
 
@@ -129,16 +136,16 @@ differs from 4.0.0 only in the reported version.
   `SampleQualityFlag::NEWER_CONVERSION_PENDING` (same bit, `1U << 7`), and
   `SampleBatch::overrunChannels` is now `SampleBatch::newerConversionPending`.
   Both are set when STATUS-after shows `UNREADCONVx` for a channel the job
-  just read: a newer conversion completed after the coherent DATAx_MSB/LSB
-  read, and nothing was lost. An unread conversion overwritten before the read
-  cannot be detected from this bit. There are no deprecated aliases. Both
+  just read. The bit alone does not invalidate the sample. It cannot date
+  a conversion relative to the LSB read or count overwritten results.
+  There are no deprecated aliases. Both
   example CLIs print `newer_pending=` instead of `overrun=` in `batch`,
   `samplerate_sample` and `session_channel` lines, and
   `NEWER_CONVERSION_PENDING` instead of `DATA_LOST` in `quality_names`; the
   CLI contract and the HIL runner require the new names.
 
-- Hardware evidence under `docs/reports/` is now short Markdown reports only;
-  raw runner JSON and serial transcripts are kept outside the tree. The
+- The working tree now holds short Markdown reports under `docs/reports/`.
+  Raw runner JSON and serial transcripts are excluded from the tree. The
   2026-08-04 raw transcripts and runner JSON were replaced by reports that
   keep their facts, byte counts and SHA-256 and name the commit from which
   the raw files can be recovered. New reports cover the 2026-12-04,
@@ -167,30 +174,23 @@ differs from 4.0.0 only in the reported version.
 - Remove the diagnostic sample-rate command's destructive pre-read in both
   frameworks. Readiness now uses per-channel freshness from the acquisition
   itself, including fresh channels before the end of a sequential scan.
-- The first acquisition after wake no longer reports a channel fresh before a
-  conversion on it has completed. Sleep clears DATA but not `UNREADCONVx`, so
-  the old one-write wake left the flags set and the sleep-cleared zero was
-  reported fresh and decoded as UNDER_RANGE. LDC1612 bench reads on
-  2026-12-05: STATUS `0x000C` after sleep, `0x0000` after the DATA0 and DATA1
-  MSB reads while asleep, `0x0000` immediately after wake and `0x404C` 0.2 s
-  later. The released drain reads each `DATAx_MSB`/`DATAx_LSB` pair: on the
-  2026-12-07 LDC1612 bench, an MSB read without its LSB read left the low
-  word pending, and once a later conversion overwrote an unread result the
-  next read returned DATA_LSB `0x0000` with a valid MSB.
-- The native device model now follows the datasheet and the bench: a STATUS
-  read and sleep entry leave `UNREADCONVx` set; only a `DATAx_MSB` read clears
-  it. It also models the pending low word after a `DATAx_MSB` read without
-  its `DATAx_LSB` read. Tests that relied on STATUS clearing the flags now
-  assert the hardware behavior.
-- The Arduino example's boot `init` no longer times out on ESP32-S3 when no
-  host reads the USB Serial/JTAG console. With the 256-byte default HWCDC
-  transmit buffer full, arduino-esp32 3.3.x made each write wait up to 2 s,
-  and the boot `init` ended `TIMED_OUT` after one transfer.
-  `board::initSerial()` now sets a 4096-byte buffer before `Serial.begin()`,
-  so boot output never waits for a host. A host that opens the port later
-  does not receive the boot output; `result` reports the boot `init` outcome.
-  The write timeout is unchanged. The ESP32-S2 and ESP-IDF consoles do not
-  wait for a host and are unchanged. Example-only.
+- Drain unread flags before waking to avoid marking sleep-cleared data
+  fresh. On 5 December an LDC1612 showed STATUS `0x000C` in sleep,
+  `0x0000` after the two MSB reads, `0x0000` immediately after wake
+  and `0x404C` on a later read. The released drain reads each
+  `DATAx_MSB`/`DATAx_LSB` pair. In a separate 7 December comparison
+  the first delayed read returned zero low words twice after MSB-only
+  drains. The paired-drain case returned nonzero low words.
+- The native fixture preserves unread flags through STATUS reads and
+  sleep and clears each flag on the matching MSB read. It models a
+  pending low word after an incomplete pair. The bench comparison did
+  not establish that internal mechanism.
+- The ESP32-S3 Arduino example requests a 4096-byte HWCDC transmit buffer
+  before `Serial.begin()`. Two earlier boots with no host timed out
+  after one transfer. Both recorded no-host boots with the larger buffer
+  succeeded. A late opener received no bytes in one observation window.
+  Use `result` to inspect the boot job. The write timeout, ESP32-S2
+  and native consoles were unchanged.
 - Reject incomplete or contradictory HIL batch, chip identity, and firmware
   provenance evidence, and bound host receive/transcript memory with visible
   failure when exhausted.
@@ -212,8 +212,8 @@ differs from 4.0.0 only in the reported version.
   `v3.2.0`, and restated the release/HIL prose so it describes `3.2.0` as
   published rather than pending publication.
 - The diagnostic `samplerate` session in both CLIs no longer rejects a sample
-  only because a newer conversion is pending on its channel. That bit means a
-  newer conversion completed after the coherent DATA MSB/LSB read; it is still
+  only because a newer conversion is pending on its channel. The bit
+  means the channel was unread again at STATUS-after. It is still
   printed (now as `newer_pending=`) and still sets detail bit `0x10` when
   another condition rejects the sample. The HIL runner accepts
   `newer_pending=1` in per-sample samplerate records, no longer fails sensor
@@ -227,13 +227,12 @@ differs from 4.0.0 only in the reported version.
   flags before waking (see the breaking change above). The
   `NEWER_CONVERSION_PENDING` flag does not detect an overwritten unread
   conversion.
-- The ESP32 example transport now works at 400 kHz on ESP32-S3. ESP-IDF's
-  new-master driver gives a 300 ns SDA hold and a 1.25 us SCL low time there,
-  and a bench LDC1612 failed every transaction with a hold below about 350 ns.
-  A linker wrap of `_i2c_hal_set_bus_timing` raises the S3 hold to 500 ns and
-  the low time to 1.35 us without changing the nominal SCL period; both example
-  builds pass `-Wl,--wrap=_i2c_hal_set_bus_timing`. The `esp32s3_likal_head`
-  environment uses the default 400 kHz.
+- Added a linker wrapper for `_i2c_hal_set_bus_timing` to both ESP32
+  examples. On ESP32-S3 it targets at least 500 ns SDA hold and
+  1.35 µs SCL low. An LDC1612 bench sweep reported failed transactions
+  at 300 and 325 ns and successful ones at 350 ns and above for the
+  sampled combinations. The `esp32s3_likal_head` environment requests
+  400 kHz. Verify wire timing on each target.
 - Stop recompiling the framework on every PlatformIO build: `generate_version.py`
   also runs as a `post:` script and adds the build time and commit to project
   sources only.

@@ -5,7 +5,8 @@ console, LDC1612 at `0x2A`, 400 kHz; [fixtures](../README.md#fixtures)),
 taken on 2026-12-05. A temporary host script reset the
 ESP32-S3 with esptool `--after watchdog_reset`, opened the port with DTR=0 and
 RTS=0, and sent `color off`, `result` and `state`. `result` prints the boot
-initialization job's terminal result.
+initialization job's terminal result. The `completed_ms` field is the
+uptime supplied to the terminal poll. It does not measure job duration.
 
 | Firmware | Host during boot | Boot `init` result | Runs |
 | --- | --- | --- | --- |
@@ -14,27 +15,29 @@ initialization job's terminal result.
 | `c52444c`, clean | None | `SUCCESS`, 15/15 transfers, `completed_ms=140`; `APPLIED_SLEEPING` | 2 |
 | `c52444c`, clean | Port opened 8 s after reset, listen only for 3 s | 0 bytes received | 1 |
 
-Cause, as diagnosed in `c52444c`: with no application reading the port,
-arduino-esp32 3.3.x still treats the USB Serial/JTAG port as connected, and
-once its 256-byte transmit buffer is full each write waits up to 2 s. The boot
-output used the boot job's 2,000 ms deadline. `c52444c` sets a 4096-byte
-transmit buffer before `Serial.begin()` on ESP32-S3.
+The diagnosis in `c52444c` was that boot output filled the 256-byte
+HWCDC transmit buffer. A blocked write could consume the 2,000 ms
+initialization deadline. The transcripts show the timeout and the last
+completed transfer count. They provide no per-write timing. The job
+stopped before the DEVICE_ID transfer and left the applied state
+`UNKNOWN`.
 
-The timed-out job stopped after one transfer and left the applied state
-`UNKNOWN`, which is the documented deadline behavior. A host that opens the
-port late does not receive the boot output (`9ac4eff` corrected the earlier
-note that said it would).
+The Arduino example requests a 4096-byte transmit buffer before
+`Serial.begin()` on the tested ESP32-S3 USB Serial/JTAG path. The
+late-opening host received no bytes in its three-second observation
+window. The earlier claim of guaranteed boot output was corrected in
+`9ac4eff`.
 
 ## What it shows and what it does not
 
-- Shows that the ESP32-S3 Arduino example's boot `init` no longer depends on a
-  console host, on this board.
+- Both recorded `c52444c` boot attempts without an open console port
+  completed initialization on this board.
 - Does not show the ESP32-S2 TinyUSB console or the native ESP-IDF console
   (both unchanged), the LDC rail state across these resets, or SDA/SCL during
   the timed-out job.
 
 ## Raw files
 
-Not in the repository; kept only in a temporary directory on the bench host:
+The original record names temporary bench-host files outside this checkout.
 `after_flash.txt`, `boot_nohost1.txt`, `boot_host1.txt` (`3623061`) and
 `p03_nohost_1.txt`, `p03_nohost_2.txt`, `p03_latehost.txt` (`c52444c`).

@@ -46,12 +46,12 @@ Reading `STATUS` clears error status bits and `ERR_CHAN`, and deasserts `INTB`.
 Source: datasheet, p. 47. The datasheet does not list `UNREADCONVx` among the
 bits a STATUS read clears; reading `DATAx_MSB` clears the matching
 `UNREADCONVx` flag and latches the matching LSB. Source: datasheet, p. 48.
-[SNOA959 section 2.1, p. 7](https://www.ti.com/lit/an/snoa959/snoa959.pdf)
-names both STATUS and DATA reads as clearing unread evidence; the later
-datasheet and the bench disagree with it, and this library follows them. On
-an LDC1612 bench (CH0/CH1 sequential) two back-to-back STATUS reads returned
-`0x404C` then `0x000C`: `DRDY` and `ERR_CHAN` cleared while `UNREADCONV0/1`
-stayed set. A separate STATUS poll still clears error evidence that the next
+[SNOA959 section 2.1, p. 7](../application_notes/sensor_status_monitoring.pdf)
+lists both STATUS and DATA reads as clearing unread flags. The later
+datasheet explicitly describes the MSB effect. On an LDC1612 bench
+(CH0/CH1 sequential), two back-to-back STATUS reads returned `0x404C`
+then `0x000C`. DRDY and ERR_CHAN cleared while both unread bits were
+still set. A separate STATUS poll can clear error evidence that the next
 acquisition's STATUS snapshot would otherwise report.
 
 Entering sleep clears the DATA registers, error conditions, and pending
@@ -82,10 +82,10 @@ conversion results can be overwritten by newer conversions. Monitor
 datasheet, pp. 14, 47-48. Each flag is one bit per channel: it shows that a
 result is unread, not how many unread results a newer conversion replaced.
 
-A `DATAx_MSB` read without its `DATAx_LSB` read leaves the low word pending;
-on an LDC1612 bench the next pair then returned `DATAx_LSB = 0x0000` once a
-later conversion had overwritten an unread result. See
-[Protocol notes](04_protocol_commands_and_transactions.md#register-reads).
+The LDC1612 comparison associated incomplete pre-wake DATA pairs with
+zero low words on the first delayed read after wake. It could not
+establish an overwrite or the timing of an individual conversion.
+See [Protocol notes](04_protocol_commands_and_transactions.md#register-reads).
 
 ## Fault Interpretation
 

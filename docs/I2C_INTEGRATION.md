@@ -169,16 +169,13 @@ not proof that configuration survived. If either identity transaction fails,
 the driver makes applied configuration unknown and records the exact fault;
 normal acquisition remains blocked until a complete initialization succeeds.
 
-An MCU-only reset can interrupt a read while the LDC drives SDA low. The
-first transaction after the MCU restarts can then fail and release the bus.
-On the F2 bench (ESP32-S3, LDC1612, LDC powered throughout), 8 of 20 resets
-during back-to-back identity reads made the boot `startInitialize()` fail at
-its first transfer, and one more `startInitialize()` succeeded every time
-without `busrecover` or a line clear
-([report](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/mcu-reset-ef98803-com3-com18.md)).
-The owner's startup policy should allow at least one retry of the
-initialization after a failed first transfer. That retry is application
-policy; the driver never retries.
+In the [F2 reset trials](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/mcu-reset-ef98803-com3-com18.md),
+8 of 20 Arduino resets during back-to-back identity reads were followed
+by a failed first boot transfer. One more `startInitialize()` succeeded
+in each case without `busrecover` or a line clear. There was no capture
+of a transfer in progress at reset or of SDA being held or released.
+Qualify a bounded retry for your hardware if appropriate. The application
+owns that decision and the driver never retries automatically.
 
 The library has no OFFLINE admission latch, retry count, recovery backoff,
 bus-reset callback, or hard-reset callback. `TransportStats` is diagnostic
@@ -186,35 +183,32 @@ only and never suppresses an owner request.
 
 ## DATA, STATUS, and INTB effects
 
-LDC reads are not observationally neutral:
+Read order affects the evidence available to the caller.
 
-- `DATAx_MSB` latches its LSB shadow, clears `UNREADCONVx`, and can clear the
-  channel error that asserted STATUS/INTB;
-- a `DATAx_MSB` read without its `DATAx_LSB` read leaves the low word
-  pending: on an LDC1612 bench, once a later conversion overwrote that
-  result, the next MSB/LSB pair returned `DATAx_LSB` `0x0000`, so always read
-  the pair;
+- `DATAx_MSB` latches its LSB shadow, clears `UNREADCONVx` and can clear
+  the channel error that asserted STATUS/INTB.
+- Complete each pair. F2 recorded zero low words on the first delayed
+  post-wake read after MSB-only drains. The mechanism is unknown.
 - STATUS returns a snapshot, clears DRDY, the latched error bits and
-  `ERR_CHAN`, and deasserts INTB; it does not clear `UNREADCONVx`; and
-- another conversion can overwrite an unread result during a chunked batch.
+  `ERR_CHAN` and deasserts INTB. The F2 unread flags survived STATUS reads.
+- Another conversion can overwrite an unread result during a chunked batch.
 
 Entering sleep also destroys conversion evidence: DATA values, latched error
 status, and INTB assertion are cleared. Treat sleep as an explicit acquisition
-boundary rather than a reversible pause of the last sample. Sleep does not
-clear `UNREADCONVx`, so `startWake()` reads each physical channel's
-`DATAx_MSB`/`DATAx_LSB` pair while the chip is still asleep, then wakes it.
-The first acquisition after wake reports a channel fresh only after a
-conversion on it has completed since wake.
+boundary. On F2 the unread flags survived sleep, so `startWake()` reads
+each physical channel's `DATAx_MSB`/`DATAx_LSB` pair while asleep, then
+wakes the device. The drain prevents a pre-sleep flag from marking
+sleep-cleared DATA fresh.
 
 `startAcquire()` therefore owns the complete protocol: STATUS before DATA,
 MSB then LSB for each channel, and STATUS after DATA. Its fixed `SampleBatch`
 preserves both snapshots and the selected, valid, fresh, error and
 newer-conversion-pending masks. `newerConversionPending` (quality flag
 `NEWER_CONVERSION_PENDING`) means STATUS-after shows `UNREADCONVx` for a
-channel the job just read: a newer conversion completed after the coherent
-read, and nothing was lost. It cannot detect an unread conversion that was
-overwritten before the read. Do not split STATUS reads into an application
-adapter and DATA reads into the library.
+channel the job just read. An unread result is pending again. This alone
+leaves the captured pair's validity unchanged. It cannot date a conversion
+relative to the LSB read or count overwritten results. Keep STATUS and DATA
+reads under the same acquisition owner.
 In particular, `readDataReady()` is a destructive diagnostic snapshot, not a
 preflight for acquiring the same conversion: that extra STATUS read clears the
 latched error bits and `ERR_CHAN` that the acquisition would otherwise report.

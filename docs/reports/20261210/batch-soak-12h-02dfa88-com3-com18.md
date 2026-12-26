@@ -2,31 +2,28 @@
 
 | Item | Value |
 | --- | --- |
-| Verdict | `PASS`: both 12-hour soaks completed with no failed cycle and no transport failure; afterwards both boards passed the 185-command sensor gate and the 97-command lifecycle matrix on the first attempt |
+| Verdict | Both soaks passed the script checks across 218 cycles with no reported transport failures. Each board then passed a 185-command gate and a 97-command lifecycle matrix. |
 | Runs (UTC) | Soaks 2026-12-10 15:52 to 2026-12-11 03:58; gates and lifecycle matrices 2026-12-11 03:58-03:59 |
-| Firmware | `02dfa88`, clean, library 4.0.0, the images of the [same-day rejection run](channel-reject-02dfa88-com3-com18.md): native ESP-IDF 6.0.2 example on COM3, Arduino example on COM18. The library and example code are the same as `ef98803` and `v4.0.0` |
+| Firmware | `02dfa88`, clean, library 4.0.0, the images of the [same-day rejection run](channel-reject-02dfa88-com3-com18.md): native ESP-IDF 6.0.2 example on COM3, Arduino example on COM18. The driver and example sources match `ef98803`. Only comments changed in those sources since `v4.0.0`. The runner source at `02dfa88` includes the prompt fix |
 | Fixture | Both F2 boards: LDC1612 at `0x2A`, compiled CH0+CH1 sequential profile, 24 MHz CLKIN, coils in free air, 400 kHz, 50 ms transfer timeout ([fixtures](../README.md#fixtures)) |
 | Host | Windows restarts for updates were disabled for the run; the host did not restart |
 
 ## Soak method
 
-Temporary host script `batch_soak.py`, kept with the raw files. It runs one
-firmware command at a time and checks each result. One cycle is:
+The temporary host script `batch_soak.py` issued one command at a time.
+Each cycle used the following checks.
 
-1. `soak 300 0x03`: one CH0+CH1 acquisition batch per second for 300 s. Every
-   batch must be valid and fresh on both channels, with no error flag and no
-   frequency outside the 1.5-5.5 MHz bounds.
-2. `stress 2000 0x03`: 2,000 back-to-back CH0+CH1 batches. Every batch must
-   finish without error or out-of-bounds frequency, and each channel must have
-   at least one valid batch. Back-to-back batches outrun the conversion round
-   of both channels (about 8 ms), so most of them correctly carry no unread
-   conversion and are not valid.
-3. `verify`: the 13 configuration registers must read back as applied.
-4. `drv`: the driver transport failure count must not increase.
+1. `soak 300 0x03` scheduled the next acquisition 1 s after each completion
+   for 300 s. Both channels had to be valid and fresh in every paced batch,
+   without error flags or frequency outside 1.5–5.5 MHz.
+2. `stress 2000 0x03` requested 2,000 unpaced batches. Checks required no
+   errors or bounds failures and at least one valid reading per channel.
+   The stress criterion allowed batches without fresh data.
+3. `verify` checked the masked fields of 13 configuration registers.
+4. `drv` checked that the transport failure count did not increase.
 
-A failed cycle would have been recorded, followed by one `init` and `wake`;
-none was needed. Cycles start until 12 hours have passed, so the last cycle
-ends a few minutes after that.
+The last cycle could finish after the 12-hour cutoff for starting new
+cycles. No cycle triggered the scripted recovery.
 
 ## Soak results
 
@@ -44,12 +41,21 @@ ends a few minutes after that.
 | CH1 frequency range | 3,370,152-3,370,325 Hz | 3,316,160-3,316,303 Hz |
 | Applied state before and after | `APPLIED_ACTIVE` | `APPLIED_ACTIVE` |
 
-- The native example advances one transfer per FreeRTOS tick, so a batch
-  takes about 140 ms there. Its paced batches therefore come about every
-  1.14 s instead of every 1.00 s, and every batch reports newer conversions
-  pending. On the Arduino example a batch takes about 1.3 ms.
-- Both runs parsed the firmware identity `02dfa88` clean at the start and at
-  the end, and MANUFACTURER_ID `0x5449`, DEVICE_ID `0x3055` at the start.
+- The [native console](../../../examples/esp_idf/basic/main/main.cpp)
+  delays one tick per loop pass. Native throughput corresponds to about
+  140 ms per unpaced batch and 1.14 s per paced batch. All 150,000 native
+  stress batches were valid on both channels. The run also reported newer
+  conversions pending.
+- Arduino throughput corresponds to about 1.3 ms per unpaced batch. Only
+  38,832 CH0 and 25,373 CH1 stress readings were valid. Those counts do
+  not give the number of jointly valid batches. The [CLI statistics](../../../examples/common/Ldc161xCli.cpp)
+  can include frequencies from readings without fresh data.
+- The [acquisition path](../../../src/LDC161x.cpp) uses six transfers per
+  CH0+CH1 batch. Together with 13 reads per `verify`, the totals reconcile
+  to `169800 × 6 + 75 × 13 = 1019775` and
+  `328900 × 6 + 143 × 13 = 1975259` respectively.
+- Both runs reported firmware `02dfa88` clean at the start and end and
+  MANUFACTURER_ID `0x5449`, DEVICE_ID `0x3055` at the start.
 
 ## Gates after the soaks
 
@@ -60,33 +66,36 @@ configuration limits, invalid inputs, drive-current readout and a 20-sample
 CH0 `samplerate`; the lifecycle matrix with `--fixture no-sensor
 --include-invalid-inputs`.
 
-| Run | Board | Commands | Final `drv` transfers | Samples |
+| Run | Board | Commands | Last `drv` snapshot | `samplerate` samples |
 | --- | --- | --- | --- | --- |
 | Native ESP-IDF 6.0.2 gate | COM3 | 185/185 | 830, 0 failures | 32 fresh, valid, in bounds; 3,370,182-3,385,082 Hz |
 | Arduino gate | COM18 | 185/185 | 1,394, 0 failures | 32 fresh, valid, in bounds; 3,312,591-3,316,204 Hz |
-| Native ESP-IDF 6.0.2 lifecycle | COM3 | 97/97 | 20, 0 failures (after `end`/`bind`) | none (lifecycle set) |
-| Arduino lifecycle | COM18 | 97/97 | 20, 0 failures (after `end`/`bind`) | none (lifecycle set) |
+| Native ESP-IDF 6.0.2 lifecycle | COM3 | 97/97 | 20, 0 failures (after `end`/`bind`) | no `samplerate` series |
+| Arduino lifecycle | COM18 | 97/97 | 20, 0 failures (after `end`/`bind`) | no `samplerate` series |
 
-Every run passed on its first attempt.
+All four post-soak runs passed on their first recorded attempt.
+The `drv` values cover the current binding at the last snapshot. The
+sensor gate still had `initdrive 0` to run. The lifecycle set included
+`read 0x01`, but no `samplerate` series. Its 20 transfers followed the
+last `end`/`bind`. None of these snapshots count the soak workload.
 
-## What it shows and what it does not
+## Evidence limits
 
-- Shows 12 hours of the compiled two-channel sequential profile on both
-  stacks: about three million transfers with no transport failure, every
-  paced batch valid and fresh on both channels, and the configuration intact.
-  This is the first completed 12-hour run on ESP-IDF 6.0.2, the version CI
-  uses, and the first sequential-batch soak.
-- The coils were in free air with no moving target, so the run says nothing
-  about measurement accuracy or response to a target. The frequency ranges
-  show stability only on this bench.
-- Does not cover a production scheduler, a shared-bus peer under load,
-  LDC1614, INTB or SD.
+Across 62,700 paced and 436,000 unpaced batches, the boards recorded
+2,995,034 driver transfers without a reported transport failure. Each
+periodic `verify` passed at its observation point. These separate
+board and stack combinations exercised the compiled sequential profile.
+Free-air frequency ranges establish neither target accuracy nor response.
+The runs omit a production scheduler, peer traffic under load, LDC1614,
+INTB and SD.
 
 ## Raw files
 
-Not in the repository; kept on the bench host in
-`C:\esp\build\hil\ldc161x-02dfa88\`; the scripts are in `scripts\`. The
+The original report lists the bench archive at
+`C:\esp\build\hil\ldc161x-02dfa88\` with scripts under `scripts\`. The
 `.cycles.jsonl` files hold one record per soak cycle.
+The archive was unavailable for this review. Sizes and hashes below are
+the original records.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |

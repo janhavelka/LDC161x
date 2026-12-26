@@ -23,17 +23,11 @@ oscillator on CLKIN. Its drive code and sensor bounds are free-air bench
 values, not values for a mounted head. On Linux or macOS, use `pio` in place
 of the wrapper.
 
-The bus runs at 400 kHz on both targets. On ESP32-S3, ESP-IDF programs an SDA
-hold time of 300 ns at 400 kHz and offers no API to change it; the LDC1612 on
-the bench board failed every transaction with less than about 350 ns. The
-shared transport in `examples/esp32/I2cMasterTransport.cpp` therefore raises
-the ESP32-S3 SDA hold to 500 ns and the SCL low time to 1.35 us through a
-linker wrap of an ESP-IDF HAL function. Both builds pass
-`-Wl,--wrap=_i2c_hal_set_bus_timing`; without it the link fails. An
-application with its own ESP32-S3 bus owner needs the same correction or a bus
-clock of 355 kHz or less. The
-[ESP-IDF I2C procedure](../../docs/IDF_PORT.md#i2c-procedure-for-the-ldc1612ldc1614-on-esp-idf)
-covers bus setup, this correction, bring-up and failure diagnosis.
+Both targets request 400 kHz by default. On ESP32-S3 the example's HAL
+wrapper targets at least 500 ns SDA hold and 1.35 µs SCL low. Both builds
+use `-Wl,--wrap=_i2c_hal_set_bus_timing`. Verify timing on the actual
+board. See the [ESP-IDF timing results](../../docs/IDF_PORT.md#esp32-s3-timing-at-400-khz)
+for the settings that worked on the bench and their limits.
 
 Building alone does not flash hardware. For a prepared fixture, add
 `--target upload --upload-port "<port>"` to the selected build command, then
@@ -148,11 +142,15 @@ one transfer per service pass. Transport errors terminate the session. It
 accepts a sample only when the requested channel is selected, valid, fresh,
 fault-free, and within the configured sensor-frequency bounds; its output
 retains readiness snapshot and check-count evidence. It never busy-waits.
-`newer_pending=1` is reported but does not reject a sample: it means a newer
-conversion completed after the coherent DATA MSB/LSB read and nothing was
-lost. It cannot detect an unread conversion overwritten before the read.
+`newer_pending=1` alone does not reject a sample. The channel was unread
+again at STATUS-after. The bit cannot date the conversion relative to
+the LSB read or count overwritten results.
 Acquisition output explicitly says `SEQUENTIAL_READOUT`, includes both STATUS
 snapshots and all masks, and never claims simultaneous samples.
+
+After a profile commit, `last` and `last 0` can display the cached raw
+count using the new profile's frequency calculation or bounds. Save the
+original reading or acquire again after replay. See the [functional audit](https://github.com/janhavelka/LDC161x/blob/main/docs/functional-audit-2026-12-25.md).
 
 The serial loop reads at most 32 characters and accepts at most one complete
 command per pass. A prompt is printed only after immediate work or a scheduled
@@ -161,22 +159,16 @@ I2C callbacks into one pass.
 
 ## Boot output and the USB console
 
-`setup()` schedules `init` at boot, and that job must not depend on a host
-reading the console. On ESP32-S3 the console is the USB Serial/JTAG port
-(HWCDC). arduino-esp32 3.3.x reports that port as connected while USB is
-enumerated, even when no application has it open. When its transmit buffer is
-full, each write waits up to 20 x 100 ms before the data is dropped. With the
-core's 256-byte default buffer, boot output filled it and the boot `init` ended
-`TIMED_OUT` after one transfer. `board::initSerial()` therefore sets a
-4096-byte buffer before `Serial.begin()`; the boot output up to the `init`
-result is about 1 KB, so no boot write waits for a host. The write timeout
-keeps the core default, because a zero timeout would drop lines whenever the
-buffer fills while a host reads.
+`setup()` schedules `init` at boot. The ESP32-S3 HWCDC path requests
+a 4096-byte transmit buffer before `Serial.begin()` to reduce the risk
+of blocking boot output when the port is closed.
 
-A host that opens the port after boot does not receive the boot output. Use
-`result` to read the boot `init` outcome. After boot the CLI prints only in
-response to commands. The ESP32-S2 profile's TinyUSB console drops writes
-while DTR is low instead of waiting, so it does not stall without a host.
+On the [COM3 Arduino bench](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261205/boot-console-bench-com3.md),
+two `3623061` boots without an open port timed out after one transfer.
+The two reported `c52444c` boots without an open port succeeded. There
+was no per-write timing capture. A late opener received no bytes in one
+three-second window. Use `result` to inspect the boot job before starting
+another job. The ESP32-S2 TinyUSB console was outside this comparison.
 
 ## Discovery and placeholders
 
@@ -198,14 +190,15 @@ target, and clock plan. Production hardware needs sized external pull-ups.
 
 ## Hardware evidence
 
-With the `esp32s3_likal_head` environment, this example ran on F2 (ESP32-S3,
-LDC1612 at `0x2A`, coils on CH0 and CH1). The latest firmware, clean
-`02dfa88`, completed a 12-hour CH0+CH1 batch soak (143 cycles, no failure),
-then passed the 185-command sensor gate and the lifecycle matrix, and
-rejected every channel 2/3 command. Clean `ef98803` recovered from 40
-MCU-only resets (8 needed one more `init`) and passed 70 active-cancel and
-deadline cases. Earlier gates and the `776a20c` 12-hour CH0 soak are in the
-report index. Its F1 runs (ESP32-S2, LDC1614, no sensors) used library
-3.1.0 and do not describe the current driver. The
-[report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md)
-lists each run and what it does not cover.
+The [report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) lists the original runs. The December
+figures are recorded summaries. On F2 (ESP32-S3, LDC1612 at `0x2A`,
+`esp32s3_likal_head`), Arduino `02dfa88` on COM18 completed 143 soak
+cycles in 12 hours and passed the final 185-command sensor gate and
+97-command lifecycle matrix. All 42,900 paced batches were fresh and
+valid on both channels. The 286,000 unpaced batches included invalid
+readings. A separate script checked 20 rounds of 55 rejection cases.
+
+On COM18 at `ef98803`, eight of 40 MCU reset trials needed another `init`.
+Of 70 cancellation and deadline trials, eight cancelled, 13 timed out
+and 49 succeeded. Earlier Arduino records include COM3 runs and F1
+(ESP32-S2, LDC1614 without sensors) on library 3.1.0.

@@ -105,23 +105,21 @@ multi-step CLI sessions advance one direct transfer or one core poll per pass.
 No CLI path retries a physical transfer, allocates heap state, waits for a
 device operation, or hides an ambiguous hardware effect.
 
-Each pass ends with `vTaskDelay(1)`, so jobs advance by one transfer per
-FreeRTOS tick (10 ms at the default 100 Hz tick). This is diagnostic pacing,
-not an acquisition cadence. With the Likal head profile, an acquisition's
-STATUS-after read comes more than one 8.7 ms sequential frame after its DATA
-read, so its samples report `newer_pending=1`. That flag means a newer
-conversion completed after the coherent read; it is not a fault.
+The console loop calls `vTaskDelay(1)` each pass (one tick, nominally
+10 ms at 100 Hz). Diagnostic polling can span the Likal head's estimated
+8.7 ms frame. The `1992a80` samplerate rows reported `newer_pending=1`.
+This means the channel was unread again at STATUS-after. The bit alone
+is accepted and does not locate a conversion relative to the LSB read.
 
-Console writes do not wait for a host, so the boot `init` succeeds whether or
-not a host has the port open. The default configuration prints to UART0, whose
-writes are paced only by the 115200 baud rate. On ESP32-S3, ESP-IDF also copies
-output to the USB Serial/JTAG port; when the port's FIFO has accepted no byte
-for 50 ms, ESP-IDF discards output until a host reads again. With
-`sdkconfig.defaults.usb_serial_jtag`, the installed USB Serial/JTAG driver
-likewise waits at most about 50 ms for a host to take each byte before it
-drops output, and the example flushes each prompt so that a host waiting for
-it does not stall. The Arduino example needs a larger HWCDC transmit buffer
-for the same guarantee; see [its README](../../01_basic_bringup_cli/README.md).
+With `sdkconfig.defaults.usb_serial_jtag` the example installs the USB
+Serial/JTAG driver and flushes prompts. The default configuration uses
+UART0. Test startup with your console and host behavior. The [boot-console
+comparison](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261205/boot-console-bench-com3.md)
+used the Arduino example.
+
+After a profile commit, `last` and `last 0` can recompute cached frequency
+and bounds from the new profile. Save the original reading or acquire
+again after replay. See the [functional audit](https://github.com/janhavelka/LDC161x/blob/main/docs/functional-audit-2026-12-25.md).
 
 One `PromptAction` owns the terminal prompt. Immediate commands print one
 prompt on return; asynchronous work defers it until the exact operation ID,
@@ -152,11 +150,11 @@ Commands that can mutate hardware, perform broad/raw destructive reads, reset
 the owner bus, or require special wiring use explicit `confirm` or fixture
 gates. Explicit semantic STATUS/readiness/acquisition commands instead retain
 their destructive-read evidence without a confirmation prompt. `discover`
-(with `scan` retained only as an alias) tests the two supported strap addresses
-using complete identity-register reads, treats an address NACK as normal
-absence, and stops on timeout/bus failure. After `busrecover confirm`, applied state is
-invalid and a complete `init` is required. Reconstructing the diagnostic's bus
-is containment, not proof that the device or its next combined read recovered.
+(alias `scan`) checks `0x2A` then `0x2B` by combined reads. A match needs
+both identity registers. A failed candidate is recorded and the session
+can still succeed if the other matches. The transport detail alone cannot
+identify a NACK phase. After `busrecover confirm`, run a complete `init`
+to re-establish identity and configuration.
 Optional INTB and SD commands report `SKIP` when callbacks are not configured.
 LDC1612 profiles reject channels 2 and 3 throughout settings, register helpers,
 and sessions.
@@ -168,18 +166,20 @@ and the example sensor profile are bring-up conveniences. Firmware prints its
 embedded Git revision and dirty/clean status; HIL acceptance must match those
 target-reported facts, not only the host checkout.
 
-Hardware records for this example are on fixture F2 (ESP32-S3, LDC1612 at
-`0x2A`, coils on CH0 and CH1, both opt-in defaults files). Clean `02dfa88`
-built with ESP-IDF v6.0.2 completed a 12-hour CH0+CH1 batch soak (75
-cycles, no failure), then passed the 185-command sensor gate and the
-lifecycle matrix, and rejected every channel 2/3 command. Clean `ef98803`
-built with ESP-IDF v6.0.2 passed the extended 185-command sensor gate and the
-lifecycle matrix (including `busrecover`), recovered from 40 MCU-only resets,
-and passed active-cancel and deadline cases. Clean `1992a80` built with
-ESP-IDF v6.0.1 passed the sensor gate and a one-hour CH0 soak. They do not
-cover ESP32-S2, a UART console, LDC1614, `0x2B`, INTB or SD. The 2026-12-07 wake LSB bench record also
-used this example. See the
-[report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
+The [bench reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) cover this example on F2 COM3
+(ESP32-S3, LDC1612 at `0x2A`, two coils, USB Serial/JTAG). Native
+ESP-IDF v6.0.2 firmware `02dfa88` completed 75 cycles in a 12-hour
+two-channel soak and passed the final 185-command sensor and 97-command
+lifecycle gates. The separate rejection script checked 20 rounds of
+55 selected commands.
+
+At `ef98803` all 40 native MCU reset trials passed the boot check.
+Of 105 native cancellation and deadline trials, 58 cancelled, 44 timed
+out, two succeeded and one `apply` failed with detail 264. A subsequent
+`init` succeeded. ESP-IDF v6.0.1 records cover the `c8ceed1` wake
+comparison and `1992a80` gate and one-hour CH0 soak. The December raw
+files were unavailable for replay. These reports do not cover ESP32-S2,
+a UART console, LDC1614, a device at `0x2B`, INTB or SD.
 
 Build folders (`build*/`), generated `sdkconfig` files, `managed_components/`
 and `dependencies.lock` are ignored repository-wide, so a build does not make

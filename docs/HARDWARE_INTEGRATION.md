@@ -27,7 +27,7 @@ read.
 | Signal | Integration rule |
 | --- | --- |
 | VDD | Supply 2.7 V to 3.6 V and verify tolerance, startup, ripple, and brownout behavior on the target. |
-| SCL/SDA | Use 10-400 kHz and external pull-ups sized for capacitance and voltage domain; verify repeated START on a logic analyzer. The application owns bus setup, locking, timeout, and recovery. The datasheet requires an SCL low time of at least 1.3 us. On ESP32-S3, ESP-IDF's master gives a 300 ns SDA hold and a 1.25 us SCL low time at 400 kHz; an LDC1612 on the 2026-12-04 bench board failed every transaction until the hold reached about 350 ns. Raise both (see the [ESP-IDF I2C procedure](IDF_PORT.md#esp32-s3-timing-at-400-khz)) or run at 355 kHz or less. |
+| SCL/SDA | Use 10–400 kHz and external pull-ups sized for the capacitance and voltage domain. Verify repeated START, SDA hold and the 1.3 µs minimum SCL low time at the device. The application owns setup, locking, timeouts and recovery. See the [ESP32-S3 timing results](IDF_PORT.md#esp32-s3-timing-at-400-khz) for the example settings and their limits. |
 | ADDR | Low selects `0x2A`; high selects `0x2B`. Do not let it float. |
 | SD | Low is normal operation and high is shutdown. Do not let it float. The application owns this pin and must invalidate the driver's applied-state belief after device power loss or reset. |
 | CLKIN | Tie to ground for the internal oscillator. An external clock must stay within 2-40 MHz including tolerance, with 40-60% duty cycle. |
@@ -67,20 +67,17 @@ so qualify that pulse width on the target rather than inventing a library
 constant. If switched LDC power is used instead, prevent SDA/SCL back-powering
 above the unpowered device's absolute maximum rating.
 
-The F1 bench fixture (ESP32-S2, COM8) makes independent MCU reset a required
-integration case: an LDC that was readable immediately before an ESP32-S2
-upload/reboot refused its first combined read afterward while its rail
-remained powered; a true shared rail cycle restored it. The exact edge was not
-captured, so this does not prove an MCU GPIO glitch, and the failure is still
-open ([Validation status](VALIDATION_STATUS.md#open-items), R2). On the F2
-fixture (ESP32-S3, LDC1612), 80 MCU-only resets during I2C traffic all
-recovered, but a reset that interrupted a read could make the first boot
-transaction fail; a second initialization then succeeded
-([owner policy](I2C_INTEGRATION.md#applied-state-and-recovery)). Products must
-qualify MCU reset while the LDC stays energized. Holding SD at its defined
-shutdown default until bus pins and owner state are ready, then waiting at
-least 2 ms after release before one full initialization, is the simple
-isolated design pattern to qualify.
+Qualify MCU reset while the LDC remains energized. On F1 (ESP32-S2, COM8)
+discovery failed after an upload and reboot. A later run after a reported
+rail cycle passed. The electrical cause remains open
+([validation status](VALIDATION_STATUS.md#open-items), R2).
+On F2 (ESP32-S3, LDC1612), 72 of 80 boot initializations passed on the first
+attempt. In eight Arduino trials the first transfer failed and an additional
+`init` succeeded. The reports have no trace of the bus, SD or rails across
+reset. See [owner policy](I2C_INTEGRATION.md#applied-state-and-recovery).
+
+One design to qualify holds SD asserted until bus pins and owner state are
+ready, then waits at least 2 ms after release before full initialization.
 
 ## Sensor and timing checklist
 
@@ -173,6 +170,5 @@ clock, channel mask, LC tanks, and firmware cadence. The required evidence set
 is maintained once in the hardware-evidence checklist of
 [Validation status](VALIDATION_STATUS.md).
 
-The F1 ESP32-S2/LDC1614 no-sensor and F2 ESP32-S3/LDC1612 bench reports
-qualify only their own fixtures and firmware commits. They do not satisfy these
-gates for another board or other firmware.
+The F1 and F2 reports cover only their documented fixtures, commands
+and firmware. They leave product qualification open.

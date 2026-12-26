@@ -2,39 +2,44 @@
 
 | Item | Value |
 | --- | --- |
-| Verdict | Diagnostic `FAIL`; not acceptance evidence |
+| Verdict | Diagnostic `FAIL`. No target build identification. |
 | Run end (UTC) | 2026-08-04 11:15:04 |
-| Firmware | Temporary instrumentation built from a dirty `4efeb5e` tree; the target did not report a Git revision |
-| Platform | ESP32-S2, pioarduino 55.03.311 / ESP-IDF 5.5.5 (expected; not reported by this build) |
-| Fixture | F1: COM8, LDC1614 at `0x2A`, no coils, in the persistent failed-read state ([fixtures](../README.md#fixtures)) |
-| Runner | `tools/ldc1614_hil_runner.py`, host checkout `4efeb5e` dirty; one custom command `transient_direct` |
-| Commands | 1 command; identity, address, channel-count and runtime checks failed because the build reports none of them |
+| Firmware | Temporary direct reader. The target reported neither a Git revision nor a source status. |
+| Platform | ESP32-S2 on COM8 per fixture record. The runner expected ESP-IDF 5.5.5. Runtime versions were unavailable. |
+| Fixture | [F1](../README.md#fixtures), LDC1614 at `0x2A` without sensors. |
+| Runner | `tools/ldc1614_hil_runner.py`, host checkout `4efeb5e` dirty, `custom_reduced`, 10 s command timeout |
+| Commands | `transient_direct` passed the runner command check. Four separate checks lacked evidence for the configured address, channel count, clean firmware revision and runtime stack. |
 | Operator field | `Codex` (tooling session) |
 
 ## Result
 
-The instrumentation drove one MANUFACTURER_ID read with direct open-drain
-control:
-
 ```text
-TRANSIENT direct_identity bus_free=1 address_write_ack=1 register_ack=1 address_read_ack=0 manufacturer_id=0x0000
+TRANSIENT direct_identity bus_free=1 address_write_ack=1 register_ack=1 address_read_ack=0 manufacturer_id=0x0000 close_code=0 reopen_code=0 bind_code=0
 ```
 
-Both lines were idle high. The write address and the register pointer were
-acknowledged; the repeated-start read address was not.
+The direct reader reported a free bus and ACKs on the write address and
+register pointer. It saw no ACK on the repeated-start read address.
+`0x0000` therefore supplies no valid manufacturer ID. The runner accepted
+the successful `end` status in the output despite the missing read ACK.
 
 ## What it shows and what it does not
 
-- Shows where the transaction stops in the failed-read state: at the
-  repeated-start read address, not at the write address.
-- Does not show the cause of the state. The build is dirty and lacks release
-  identity, so it cannot support any acceptance claim. The rail-cycled
-  counterpart is [`cold-start-direct-discriminator`](cold-start-direct-discriminator.md).
+The [August account](https://github.com/janhavelka/LDC161x/blob/d3b434a57a19354efb781340803e2061a5086fd8/docs/VALIDATION_STATUS.md#L65-L74)
+identifies this as a direct open-drain read of `0x7E` at `0x2A`.
+A [separate five-command transcript](https://github.com/janhavelka/LDC161x/blob/d3b434a57a19354efb781340803e2061a5086fd8/docs/reports/20260804/transient-direct-identity-5x.serial.txt)
+records the same ACK pattern on each try. These are software observations
+without an independent wire capture. The
+[post-cycle diagnostic](cold-start-direct-discriminator.md) used revised
+instrumentation. The cause remains unknown.
 
 ## Raw files
 
-Removed from the tree after `695b572`. Recover with
-`git show 695b572:docs/reports/20260804/transient-direct-identity-discriminator.json`
-(5,117 bytes) and `...serial.txt` (260 bytes, SHA-256
-`5a077407dcea18561204b5670d12b3749eccdee693ff3649fc1a4680d5f67672`). Both were
-added in `5e3199e`; the JSON was last rewritten in `9a86034`.
+Use `git show 695b572:docs/reports/20260804/<filename>` for each file.
+The sizes and SHA-256 digests below refer to the archived bytes.
+The JSON at `9a86034` replaced the embedded transcript with a reference
+to the separate serial file.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `transient-direct-identity-discriminator.json` | 5,117 | `eeb1eb2d21816e6b36a3b1d5344c5ca0239e29e851bf1b1797bfda4fecf3f31d` |
+| `transient-direct-identity-discriminator.serial.txt` | 260 | `5a077407dcea18561204b5670d12b3749eccdee693ff3649fc1a4680d5f67672` |

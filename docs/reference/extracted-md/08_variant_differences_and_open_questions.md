@@ -51,11 +51,11 @@ configuration decision unless another verified source is added.
   it did not: the flags stayed set while asleep until the matching
   `DATAx_MSB` read
   ([wake-freshness bench report](../../reports/20261205/wake-freshness-bench-com3.md)).
-- The PDFs do not describe a `DATAx_MSB` read without its `DATAx_LSB` read. On
-  an LDC1612 bench it left the low word pending, and once a later conversion
-  had overwritten an unread result the next pair returned `DATAx_LSB = 0x0000`
-  ([wake LSB latch bench report](../../reports/20261207/wake-lsb-latch-bench-com3.md)).
-  Neither bench covered the LDC1614.
+- The [wake comparison](../../reports/20261207/wake-lsb-latch-bench-com3.md)
+  recorded zero low words on the first delayed post-wake read after
+  MSB-only drains. The datasheet describes MSB-before-LSB order and
+  the matching low-word update. The comparison did not isolate an
+  internal mechanism. Neither bench covered the LDC1614.
 
 ## Extraction Caveats
 

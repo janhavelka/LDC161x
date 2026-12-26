@@ -1,12 +1,12 @@
-# MCU-only reset during I2C traffic, LDC powered (`ef98803`)
+# MCU resets during I2C workloads with USB power connected (`ef98803`)
 
 | Item | Value |
 | --- | --- |
-| Verdict | Bench record: 80/80 resets ended with identity, wake, samples and 13-register readback correct; 8 needed a second `init` |
+| Verdict | All 80 trials passed the final identity, wake, sampling and masked 13-register checks. Eight boot `init` attempts failed and required a second `init`. |
 | Runs (UTC) | 2026-12-08 15:50-15:59 (COM18) and 16:04-16:21 (COM3) |
 | Firmware | `ef98803`, clean, as in the [same-day gates](gates-ef98803-com3-com18.md): Arduino example on COM18, native ESP-IDF 6.0.2 example on COM3 |
-| Fixture | F2 boards, LDC1612 at `0x2A`, 400 kHz. The LDC, TMP117 and EEPROM stayed powered from USB throughout; only the ESP32-S3 was reset |
-| Method | Temporary host script `mcu_reset_test.py` (kept with the raw files). Each iteration starts CLI traffic, waits a random 0.3-3.0 s, then resets the ESP32-S3 with `esptool --before default-reset --after watchdog-reset chip-id`, reopens the port and runs `version`, `bus`, `drv`, `probe`, `wake`, `samplerate 0 3`, `verify` and `drv`. A boot `init` that did not reach an applied state was followed by one `init`, and by `busrecover confirm` plus `init` only if that failed |
+| Fixture | F2 boards, LDC1612 at `0x2A`, 400 kHz. The reset targeted the ESP32-S3. USB power to the LDC, TMP117 and EEPROM stayed connected. The supply rail was not monitored. |
+| Method | Temporary host script `mcu_reset_test.py`. Each iteration starts CLI traffic, waits a random 0.3-3.0 s, then resets the ESP32-S3 with `esptool --before default-reset --after watchdog-reset chip-id`, reopens the port and runs `version`, `bus`, `drv`, `probe`, `wake`, `samplerate 0 3`, `verify` and `drv`. A boot `init` that did not reach an applied state was followed by one `init`, and by `busrecover confirm` plus `init` only if that failed |
 | Traffic | Alternating `stress_id 100000` (back-to-back identity reads) and `soak 30 0x03` (CH0+CH1 acquisition), 20 resets each per board |
 
 ## Results
@@ -21,31 +21,32 @@
 Each failed boot `init` stopped at its first transfer (1 attempt, 1 failure,
 code 14 `I2C_ERROR`), left the applied state `UNKNOWN`, and was followed by a
 successful `init` without `busrecover`. When the CLI was queried after boot,
-SDA and SCL read high in all 80 cases. This matches a reset that interrupts a
-read while the LDC drives SDA low: the first transaction after boot fails and
-releases the bus. The library reported it and kept the state untrusted.
+SDA and SCL read high in all 80 cases. Those readings came after the
+boot attempt. No capture establishes the line levels at reset, whether
+it interrupted a transfer, or what caused the eight failures.
 
-The Arduino example runs `stress_id` back to back, so the bus is busy most of
-the time. The native ESP-IDF example advances one transfer per FreeRTOS tick,
-so its bus is idle almost all the time and a reset rarely lands inside a
-transfer; its 40/40 clean boots are not evidence that the case cannot occur on
-ESP-IDF. Reopening the native port does not reset the board (transfer
-counters unchanged across a reopen).
+The native [console loop](../../../examples/esp_idf/basic/main/main.cpp)
+delays one tick per pass. The Arduino loop services the identity workload
+differently. Board, port and stack varied together. The 40 native trials
+cannot establish that the failure is specific to Arduino. In the native
+port reopen check, the transfer counters were unchanged.
 
-## What it shows and what it does not
+## Evidence limits
 
-- Shows that an MCU-only reset with the LDC1612 powered, including resets that
-  hit a transfer, ends in a bounded recovery: at most one failed transaction,
-  then a normal `init` restores identity and replay. An owner should expect
-  and retry one failed `init` after an MCU-only reset.
-- Does not show the F1 condition (LDC1614 refusing reads until a rail cycle),
-  the exact bus state at the reset (no logic analyzer), resets of the LDC rail,
-  SD, or a bus held low by a fault.
+- All eight failures occurred during the 20 Arduino identity-stress trials.
+  One owner-issued `init` succeeded after each failure. No `busrecover`
+  was needed here. This does not establish a general retry bound or justify
+  replaying an uncertain write.
+- No persistent read failure like [F1](../20260804/nonreset-exhaustive-e4d0436.md)
+  was reported. Sensor power cycling, SD behavior and an externally held
+  bus were outside these tests.
 
 ## Raw files
 
-Not in the repository; kept on the bench host in
-`C:\esp\build\hil\ldc161x-ef98803\`; the script is in `scripts\`.
+The original report lists the bench archive at
+`C:\esp\build\hil\ldc161x-ef98803\` with the script under `scripts\`.
+The archive was unavailable for this review. Sizes and hashes below are
+the original records.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
