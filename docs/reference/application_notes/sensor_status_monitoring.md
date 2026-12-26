@@ -17,7 +17,7 @@
   and CH1 sequential): two back-to-back STATUS reads returned `0x404C` then
   `0x000C`, so DRDY and ERR_CHAN cleared while `UNREADCONV0/1` stayed set.
   The flags also stayed set through sleep until the matching DATAx_MSB read
-  ([wake-freshness bench report](../../reports/20261205/wake-freshness-bench-com3.md)). A
+  ([wake-freshness bench report](../../reports/README.md#wake-sequences)). A
   separate STATUS readiness read still clears error evidence the acquisition
   would report, so preserve the first snapshot. In a sequential scan, an
   earlier channel can be unread before the final channel sets global DRDY.

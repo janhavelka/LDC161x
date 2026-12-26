@@ -428,7 +428,7 @@ parity of the checked fields.
 **Known issue in both CLIs.** After a profile commit, `last` can show an
 old batch with a frequency or range verdict computed from the new profile.
 Save the original result or read a fresh batch after replay. See the
-[host reproduction](https://github.com/janhavelka/LDC161x/blob/main/docs/functional-audit-2026-12-25.md).
+[host reproduction](docs/VALIDATION_STATUS.md).
 
 Commands cover lifecycle/jobs, complete desired configuration, acquisition and
 cached batches, STATUS/INTB/SD visibility, every persistent configuration
@@ -504,27 +504,9 @@ ignored; edit the source Markdown or public headers, never generated HTML.
 
 ## Hardware evidence
 
-The [report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) covers 20 runs and bench records.
-Six August records were checked against raw files in Git history.
-December figures come from the retained reports. Their bench files
-were unavailable for independent replay.
-
-- **F2, ESP32-S3 with two LDC1612 coils.** At `02dfa88` the native example
-  on COM3 and Arduino on COM18 completed 12-hour soaks with 218 cycles,
-  62,700 fresh two-channel paced batches and no recorded transfer failures
-  in 2,995,034 attempts. Unpaced stress reads included stale or invalid
-  results. Both stacks passed the final sensor and lifecycle gates.
-  Separate checks reported 2,200 rejections involving unavailable channels
-  or modes. At `ef98803` eight of 80 reset trials needed another `init`.
-  Of 175 cancellation and deadline trials, 123 cancelled or timed out,
-  51 succeeded and one write failed.
-- **F1, ESP32-S2 with an unpopulated LDC1614 sensor interface.** On library
-  3.1.0, `e4d0436` passed a reduced 187-command matrix and a 2,926-cycle
-  soak without RESET_DEV. The read failure after RESET_DEV at `5e3199e`
-  and failed discovery following an MCU upload remain unexplained.
-
-No report identifies a release commit as its tested firmware. Coverage
-still excludes LDC1614 sensor readings, an installed device at `0x2B`,
-INTB and SD operation, controlled bus faults and measured coil tuning.
-See [HIL validation](docs/HIL_VALIDATION.md) and
-[validation status](docs/VALIDATION_STATUS.md) for deployment checks.
+See [findings and validation status](docs/VALIDATION_STATUS.md)
+for the open CLI issue, unresolved F1 read failures and product qualification
+requirements. The [bench register](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) covers F1 (ESP32-S2, LDC1614
+without sensors) and F2 (ESP32-S3, LDC1612 with two coils). It separates
+rechecked raw files from results available only as bench summaries.
+Use the [HIL procedure](docs/HIL_VALIDATION.md) for a new board or image.

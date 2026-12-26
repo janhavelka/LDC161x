@@ -66,16 +66,15 @@ on every push and pull request to `main`.
   `configurationTransferCount()` and the `start*()` admission counts in
   `src/LDC161x.cpp`; change all four together, together with the
   software-reset and destructive-read prose.
-- Hardware claims require a short report under `docs/reports/`, indexed in
-  `docs/reports/README.md`, that names the firmware-reported revision and
-  source status and the raw files with their SHA-256 digests. Keep the raw
-  runner JSON and transcript outside the repository tree.
-- Retained HIL counts (matrix command totals, soak duration/cycles/commands)
-  are restated in `README.md`, `docs/VALIDATION_STATUS.md`,
-  `docs/HIL_VALIDATION.md`, `docs/IDF_PORT.md`, `docs/reports/README.md`,
-  both example READMEs, and any released `CHANGELOG.md` entry that quotes
-  them. Update every current copy in the same
-  change; never leave one describing a superseded run.
+- Keep open findings and their resolution criteria in
+  [validation status](docs/VALIDATION_STATUS.md#open-items).
+- Record each supporting hardware run in the [bench register](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
+  Include the fixture, firmware-reported revision and status, test options,
+  counts, non-pass results and limits. List the raw files with byte counts,
+  SHA-256 digests and locations. Keep the runner JSON and transcripts outside
+  the repository tree.
+- Link to the relevant test section from integration guides and examples.
+  Update any affected coverage summaries when the evidence changes.
 - Maintainers follow [the release procedure](https://github.com/janhavelka/LDC161x/blob/main/docs/RELEASING.md) and create a
   new annotated tag only after the exact release commit passes CI.
 

@@ -73,7 +73,7 @@ SNOSCY9A ([local copy](reference/LDC1614_datasheet.pdf)).
   gives no explicit delay here. F2 recorded successful ten-cycle reset
   and replay groups, without a measured write-to-read interval. On F1
   the first identity read after RESET_DEV failed. See
-  [validation status](VALIDATION_STATUS.md#open-items), R2.
+  [validation status](VALIDATION_STATUS.md), R2.
 
 ### Bus and device setup
 
@@ -126,34 +126,11 @@ Measure the actual timing at the LDC for each board and clock.
 - The link option applies across the image. Qualify other devices and
   controllers using the wrapped path.
 
-The following table preserves a 4 December 2026 timing sweep recorded in
-this guide for an ESP32-S3, an LDC1612 at `0x2A`, a TMP117 at `0x4B` and an
-EEPROM at `0x54`. The sweep used nominal settings derived from a 40 MHz
-clock. No independent waveform or per-trial log was available for review.
-The peer results are from this sweep only. The dated LDC gates do not
-exercise those peers.
-
-| SCL | SDA hold | LDC transactions | TMP117 and EEPROM |
-| --- | --- | --- | --- |
-| 355 kHz | 300 ns or 325 ns (forced) | 0/20 | all passed |
-| 355 kHz | 350 ns (ESP-IDF default) | 20/20 | all passed |
-| 360 kHz | 325 ns (ESP-IDF default) | 0/20 | all passed |
-| 360 kHz | 350 ns | 20/20 | all passed |
-| 400 kHz | 300 ns (ESP-IDF default) | 0/20; 0/50 with the new-master driver | all passed |
-| 400 kHz | 350, 400, 500 or 600 ns | 20/20 each; 50/50 at 400 and 500 ns | all passed |
-| 400 kHz | 500 ns with SCL low 1.35 us (the correction) | 50/50 | all passed |
-
-The reported settings bracket a change in outcome between 325 and 350 ns
-on this fixture. They do not establish a universal 350 ns hold requirement
-or a guaranteed 355 kHz speed limit. Recheck your own clock, pull-ups,
-loading, SDK and controller.
-
-In the separate F2 Arduino `776a20c` run, `drv` rose from 840 at gate end
-to 2,849,714 at soak end. The `02dfa88` two-board soaks reported 2,995,034
-attempts with zero recorded failures. Other `ef98803` trials included
-eight first-transfer failures following MCU resets and one COM3 `apply`
-write error (detail 264). No analyzer capture identifies their causes.
-See [validation status](VALIDATION_STATUS.md#reported-hardware-evidence).
+The [ESP32-S3 timing sweep](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#bus-timing) records the programmed settings
+and transaction counts on one fixture. Verify your clock, pull-ups,
+loading, SDK and controller. The
+[validation summary](VALIDATION_STATUS.md)
+distinguishes sustained transfers from reset and deadline trials.
 
 ### Building the native example
 
@@ -242,10 +219,6 @@ version recorded in the workflow, and `idf_component.yml` declares the
 matching `idf: ">=6.0.0"` component floor. The ESP-IDF component is target-independent by decision (2026-12-10): it
 is meant for ESP32-S2, ESP32-S3, ESP32-P4, ESP32-S31 and the other ESP-IDF
 targets, and `idf_component.yml` therefore declares no `targets`.
-The [native hardware reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) cover only F2 on COM3
-(ESP32-S3, LDC1612). ESP-IDF v6.0.1 runs include the `c8ceed1` wake
-comparison and the `1992a80` gate and CH0 soak. ESP-IDF v6.0.2 runs
-include `ef98803` and `02dfa88` gates, lifecycle checks and selected
-reset, cancellation, deadline, channel rejection and soak tests.
-The separate F1 ESP32-S2 runs used Arduino. A target build adds no
-physical test coverage.
+Native hardware evidence is limited to [F2 on COM3](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#early-sensor-gates) with
+ESP-IDF v6.0.1 and [later runs](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#extended-gates-and-lifecycle) on v6.0.2.
+The F1 ESP32-S2 runs used Arduino. A target build adds no physical coverage.

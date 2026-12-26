@@ -67,14 +67,12 @@ so qualify that pulse width on the target rather than inventing a library
 constant. If switched LDC power is used instead, prevent SDA/SCL back-powering
 above the unpowered device's absolute maximum rating.
 
-Qualify MCU reset while the LDC remains energized. On F1 (ESP32-S2, COM8)
-discovery failed after an upload and reboot. A later run after a reported
-rail cycle passed. The electrical cause remains open
-([validation status](VALIDATION_STATUS.md#open-items), R2).
-On F2 (ESP32-S3, LDC1612), 72 of 80 boot initializations passed on the first
-attempt. In eight Arduino trials the first transfer failed and an additional
-`init` succeeded. The reports have no trace of the bus, SD or rails across
-reset. See [owner policy](I2C_INTEGRATION.md#applied-state-and-recovery).
+Qualify MCU reset while the LDC remains energized. See the
+[unresolved F1 failures](VALIDATION_STATUS.md)
+and [F2 workload resets](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#mcu-resets). Neither fixture had a capture of
+the bus and rails across reset. Test the
+[owner policy](I2C_INTEGRATION.md#applied-state-and-recovery) with the
+actual wiring and firmware.
 
 One design to qualify holds SD asserted until bus pins and owner state are
 ready, then waits at least 2 ms after release before full initialization.

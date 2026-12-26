@@ -7,10 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Rechecked the [functional audit](https://github.com/janhavelka/LDC161x/blob/main/docs/functional-audit-2026-12-25.md)
-  and the [bench reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
-  Both example CLIs still use the current profile when displaying a cached
-  sample. Updated evidence limits and counts without changing firmware.
+- Consolidated open findings and the [cached display reproduction](docs/VALIDATION_STATUS.md)
+  in the validation guide. Both example CLIs still use the current profile
+  when displaying a cached sample.
+- Reconciled the 20 dated records in the [bench evidence](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
+  The register groups tests by topic and retains original report links,
+  archive details and the limits of each claim.
 
 ## [4.0.1] - 2026-12-11
 

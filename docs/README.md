@@ -14,11 +14,11 @@ cited hardware evidence and vendor references. Start with the repository
   and the ESP-IDF I2C procedure for this chip: bus setup, ESP32-S3 400 kHz
   timing correction, local builds, bring-up and failure diagnosis.
 - [HIL validation](HIL_VALIDATION.md) - hardware-in-the-loop procedure and evidence matrix.
-- [Validation status](VALIDATION_STATUS.md) - repeatable release checks,
-  retained evidence boundaries, and hardware evidence still required.
-- [Functional audit](https://github.com/janhavelka/LDC161x/blob/main/docs/functional-audit-2026-12-25.md) - host reproduction of the open cached
-  sample display defect in both example CLIs.
-- [HIL evidence reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) - dated runs, fixtures and archive details.
+- [Findings and validation status](VALIDATION_STATUS.md) - open items,
+  [CLI reproduction](VALIDATION_STATUS.md#cached-sample-display), software
+  checks, hardware coverage and qualification requirements.
+- [Bench evidence](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) - grouped observations, firmware revisions,
+  original reports and raw file inventory.
 - [Release procedure](https://github.com/janhavelka/LDC161x/blob/main/docs/RELEASING.md) - maintainer preflight, commit, annotated
   tag, push, and GitHub release steps. This repository-only guide is excluded
   from the generic library package.
@@ -56,11 +56,9 @@ material are deliberately excluded from the public site.
 
 ## Evidence Boundaries
 
-The six August HIL reports have matching JSON and serial transcripts in
-Git history at `695b572`. The December reports describe bench-host files
-that were unavailable during the review. Some manual records have incomplete
-archive metadata. See [validation status](VALIDATION_STATUS.md) for what was
-independently checked and what remains open.
+Keep open findings in [validation status](VALIDATION_STATUS.md#open-items).
+The [bench register](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) distinguishes rechecked raw evidence
+from reported results and points to the original records in Git history.
 
 Active implementation work may be planned as executable promptsets in a
 repository-only `prompts/` directory. A promptset is removed once all its items

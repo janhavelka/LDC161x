@@ -169,11 +169,9 @@ not proof that configuration survived. If either identity transaction fails,
 the driver makes applied configuration unknown and records the exact fault;
 normal acquisition remains blocked until a complete initialization succeeds.
 
-In the [F2 reset trials](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/mcu-reset-ef98803-com3-com18.md),
-8 of 20 Arduino resets during back-to-back identity reads were followed
-by a failed first boot transfer. One more `startInitialize()` succeeded
-in each case without `busrecover` or a line clear. There was no capture
-of a transfer in progress at reset or of SDA being held or released.
+In the [F2 reset trials](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#mcu-resets), an extra `startInitialize()`
+succeeded after the observed first-transfer failures without `busrecover`
+or a line clear. No trace established the line levels at reset.
 Qualify a bounded retry for your hardware if appropriate. The application
 owns that decision and the driver never retries automatically.
 

@@ -1,16 +1,15 @@
 # LDC161x Hardware-in-the-Loop Validation
 
-This document defines the HIL procedure and evidence expected before release or
-field-readiness claims. Short reports of the reviewed runs are indexed under
-[`docs/reports/`](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
-August raw files are in Git history. December archives were unavailable for review.
+Use these procedures to collect and evaluate hardware evidence. The
+[bench register](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) contains the observations, dates, source
+revisions, runner options, failures and raw file inventory.
 
 ## Current hardware evidence
 
 F1 used an ESP32-S2 and an LDC1614 without sensors. Its example firmware
 used library 3.1.0. F2 used two ESP32-S3 boards with Likal_coils LDC1612
 heads. The latest reported F2 firmware was `02dfa88`.
-[Validation status](VALIDATION_STATUS.md#reported-hardware-evidence) distinguishes
+[Validation status](VALIDATION_STATUS.md) distinguishes
 the rechecked August files from December bench summaries. Each matrix entry
 below covers the named fixture, firmware and commands. Host parser tests and
 dry runs exercise tooling only.
@@ -358,7 +357,7 @@ that, only distinct identity and binding lines. Without it the whole
 transcript stays in memory and the run stops at 128 MiB. A sensor soak cycle
 with `--soak-sample-count 10` writes about 11 KB, about 9.2 kB/s with
 `--soak-cycle-delay-s 1` (ESP32-S3 with an LDC1612): 128 MiB lasts about
-4 hours (the [first `776a20c` soak attempt](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261205/sensor-soak-aborted-776a20c-com3.md) stopped there), and the 24-hour maximum writes about 0.8 GB. The JSON references the
+4 hours (the [first `776a20c` soak attempt](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#single-channel-soaks) stopped there), and the 24-hour maximum writes about 0.8 GB. The JSON references the
 raw file by name, size and SHA-256; `--markdown-out` embeds a transcript only
 up to 1 MiB. Reaching a limit fails the run and preserves an explicitly
 incomplete transcript; it never truncates a passing report. A soak stopped by
@@ -395,24 +394,24 @@ not exercise those timing boundaries.
 
 | Test | Safe default? | Requires hardware/operator? | Current evidence | Needed evidence |
 | --- | --- | --- | --- | --- |
-| Probe/device ID | Yes | LDC1612/LDC1614 board | F2 gates recorded MANUFACTURER_ID `0x5449` and DEVICE_ID `0x3055`. F1 (`e4d0436`) recorded both IDs in the 187-command matrix and each of 2,926 soak cycles. Both variants share the ID. | Repeat on each production fixture and release firmware |
-| Address `0x2A` | Yes | ADDR strapped low | F1 and both F2 boards communicated at `0x2A`. | Repeat on each production board |
-| Address `0x2B` | No | ADDR strapped high or selectable | No populated `0x2B` test. Discovery reported combined-read errors on the unused address. | Opt-in probe/read logs with a device strapped to `0x2B` |
-| LDC1612 channel bounds | Yes if LDC1612 present | LDC1612 hardware | F2 mode matrices exercised CH0 and CH1 in single and sequential modes. At `02dfa88` the [rejection script](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261210/channel-reject-02dfa88-com3-com18.md) reported 2,200 rejections involving unavailable channels or modes and zero counted transfers in the test windows. | Repeat on each production LDC1612 build; the runner's built-in invalid-input set checks only channel 4 |
-| LDC1614 channel config 0..3 | Yes | LDC1614 hardware | F1 (`e4d0436`) replayed the no-sensor profile, checked masked readback and exercised cache limits for four channels. | Repeat with the production sensor profile on current firmware |
-| LDC1614 sensor reads 0..3 | Yes if channels populated | LDC1614 hardware/sensors | Not run: no LDC1614 sensor fixture | Mode matrix with fresh, valid, in-bounds samples on channels 0..3 |
-| Safe raw read per enabled channel | Yes | Sensors connected | F2 mode gates sampled CH0 and CH1. All 62,700 paced `02dfa88` batches were reported fresh and valid on both channels. First sampled frequencies on `c52444c` and `776a20c` implied zero low words after MSB-only drains. The [drain comparison](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261207/wake-lsb-latch-bench-com3.md) and paired-drain `1992a80` rows support a sequence association only. | LDC1614 channels 2-3, including the first sample after wake, and production coils |
-| Config readback | Yes | Hardware | F2 checked 13 registers at scripted points, including one verification per `02dfa88` soak cycle. F1 `e4d0436` compared 23 registers with masks. These checks cover selected bits and times. | Repeat with the production profile |
-| Reset/reapply and owner recovery | Yes | Hardware | F2 gate stress groups recorded 10/10 reset/replays. F1 `5e3199e` failed the following MANUFACTURER_ID read (code 14, detail 259). F1 `e4d0436` completed 2,926 non-reset controller rebuild and reinitialization cycles. F2 lifecycle runs exercised `busrecover` on an idle bus. | Re-run RESET_DEV on an LDC1614 and explain the F1 failure; at least 100 reset/reapply cycles per fixture; owner recovery with the product backend and a shared peer |
-| MCU-only reset with LDC energized | No | Hardware/analyzer | F1 `e4d0436` failed discovery after an upload. A later post-rail-cycle run passed. Of [80 F2 workload resets](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/mcu-reset-ef98803-com3-com18.md), 72 boot initializations passed immediately and eight needed one additional `init`. No bus or rail capture. | Capture SDA/SCL/VDD/SD/ADDR across a recurrence on each product and qualify defined-SD startup |
-| Deadline/cancel/result identity | Yes | Hardware | Scripted gates checked scheduled and terminal records. Idle cancellation passed in lifecycle checks. Of [175 F2 trials](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261208/cancel-deadline-ef98803-com3-com18.md), 66 cancelled, 57 timed out, 51 succeeded and one write failed. The two driver counter samples one second apart matched. No wire capture. | SDA/SCL capture of active cancel and deadline expiry |
+| Probe/device ID | Yes | LDC1612/LDC1614 board | [F1](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#f1-reset-and-non-reset-checks) and [F2](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#early-sensor-gates) returned the same TI identity. Select the variant explicitly. | Repeat on each production fixture and release firmware |
+| Address `0x2A` | Yes | ADDR strapped low | Both fixtures used `0x2A`. | Repeat on each production board |
+| Address `0x2B` | No | ADDR strapped high or selectable | Only failures at the unpopulated address are recorded. | Opt-in probe/read logs with a device strapped to `0x2B` |
+| LDC1612 channel bounds | Yes if LDC1612 present | LDC1612 hardware | F2 tested CH0 and CH1 in single and sequential modes. See the [selected rejection cases](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#channel-rejection). | Repeat on each production LDC1612 build; the runner's built-in invalid-input set checks only channel 4 |
+| LDC1614 channel config 0..3 | Yes | LDC1614 hardware | [F1 only](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#f1-reset-and-non-reset-checks). The four-channel boundary edits were staged and discarded. | Repeat with the production sensor profile on current firmware |
+| LDC1614 sensor reads 0..3 | Yes if channels populated | LDC1614 hardware/sensors | No populated LDC1614 fixture. | Mode matrix with fresh, valid, in-bounds samples on channels 0..3 |
+| Safe raw read per enabled channel | Yes | Sensors connected | F2 covered [wake sequences](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#wake-sequences) and [paced two-channel batches](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#two-channel-soaks). | LDC1614 channels 2-3, including the first sample after wake, and production coils |
+| Config readback | Yes | Hardware | [F1](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#f1-reset-and-non-reset-checks) and [F2](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#extended-gates-and-lifecycle) compared masked values at selected checkpoints. | Repeat with the production profile |
+| Reset/reapply and owner recovery | Yes | Hardware | F2 passed reset/replay and idle-bus reconstruction. [F1 reset failure](VALIDATION_STATUS.md) remains open. | Re-run RESET_DEV on an LDC1614 and explain the F1 failure; at least 100 reset/reapply cycles per fixture; owner recovery with the product backend and a shared peer |
+| MCU-only reset with LDC energized | No | Hardware/analyzer | [F2 reset trials](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#mcu-resets) included failed first transfers. No rail or bus trace on either fixture. | Capture SDA/SCL/VDD/SD/ADDR across a recurrence on each product and qualify defined-SD startup |
+| Deadline/cancel/result identity | Yes | Hardware | [F2 trials](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#cancellation-and-deadlines) include cancellations, timeouts, successes and a failed write. Counter checks only. | SDA/SCL capture of active cancel and deadline expiry |
 | INTB behavior | No | INTB wired/observable | No recorded INTB observation on either fixture. | Active-low push-pull behavior logs or analyzer capture |
 | SD shutdown/wake | No | SD wired/controlled | No recorded SD control test on either fixture. | Shutdown/wake transcript and current/identity behavior |
-| Induced address NACK | No | Operator/fault fixture | No controlled injection. Discovery checked `0x2A` before attempting `0x2B`. The unused address returned errors consistent with a NACK. The failing byte was unobserved. | Repeat with controlled phase injection and prove the production shared peer remains usable |
+| Induced address NACK | No | Operator/fault fixture | No controlled injection. Discovery errors at `0x2B` cannot identify the failing byte. | Repeat with controlled phase injection and prove the production shared peer remains usable |
 | Unplug/replug | No | Operator/fault fixture | Not run | Failure, recovery, and post-recovery read logs |
 | Stuck bus | No | Test fixture | Not run | Bounded timeout/recovery logs |
-| Bounded soak | No | Stable fixture | F2 [12-hour runs](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261210/batch-soak-12h-02dfa88-com3-com18.md) at `02dfa88` completed 75 native and 143 Arduino cycles without a failed cycle. Only paced batches required freshness on both channels. Earlier CH0 soaks and the F1 non-reset soak are listed in [validation status](VALIDATION_STATUS.md#reported-hardware-evidence). | Production cadence and channel mask on the exact application-owned backend with shared peers; LDC1614 |
-| Drive-current tuning | No | Sensor/oscilloscope/procedure | F2 used drive code 20. The `initdrive 0` and `driveua 0` checks exercise readout and calculation. No retained sweep report or amplitude measurement validates the setting. | IDRIVE setting, amplitude evidence, application calibration notes |
+| Bounded soak | No | Stable fixture | [F1 non-reset](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#f1-reset-and-non-reset-checks), [F2 CH0](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#single-channel-soaks) and [F2 two-channel](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#two-channel-soaks) results cover the recorded profiles only. | Production cadence and channel mask on the exact application-owned backend with shared peers; LDC1614 |
+| Drive-current tuning | No | Sensor/oscilloscope/procedure | [F2 readout and calculation checks](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#extended-gates-and-lifecycle) only. No retained amplitude measurement. | IDRIVE setting, amplitude evidence, application calibration notes |
 
 ## Evidence Rules
 
@@ -421,16 +420,15 @@ not exercise those timing boundaries.
   hand. Keep the transcript in the raw file only and bind it to compact JSON
   with its filename, byte count, and SHA-256 digest. Preserve counts,
   base-command outcomes, and every non-pass detail.
-- For each run that a current statement depends on, commit a short Markdown
-  report under `docs/reports/` and index it in `docs/reports/README.md`. Give
-  the fixture, firmware-reported commit and status, platform, runner options,
-  command/cycle/transfer counts, failures, verdict, what the run does and does
-  not show, and the raw files' names, sizes, SHA-256 digests and location.
+- Add each relevant run to the [bench register](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
+  Record the date, fixture, firmware-reported commit and status, platform,
+  runner options, command/cycle/transfer counts, failures, verdict and
+  limits. Include the raw files' names, sizes, SHA-256 digests and locations.
 - At least one raw serial transcript or logic-analyzer trace must be retained
   for production acceptance of the exact board, sensor, wiring, configuration,
   and release revision. Sensor-equipped runs exist only on F2 (latest
   `02dfa88`). No report identifies a release commit as the tested revision.
-  [Validation status](VALIDATION_STATUS.md#release-state) compares the tested
+  [Validation status](VALIDATION_STATUS.md) compares the tested
   sources with the release tags.
 - Standalone `*.log` files are ignored as temporary output. Name a reviewed raw
   capture `.serial.txt` and keep it with the release or bench archive.
@@ -440,9 +438,9 @@ not exercise those timing boundaries.
 - Hardware logs must name the board, sensor/coil, address strap, channel count,
   firmware profile, firmware-reported Git commit/status, host checkout, and
   operator.
-- Run `python tools/check_repository_hygiene.py` before committing a report; it
-  checks every local link in the reports and, if a runner JSON file is placed
-  under `docs/reports/`, that it references one tracked raw transcript with
-  matching size and SHA-256.
+- Run `python tools/check_repository_hygiene.py` before committing a change.
+  It checks local Markdown file targets. For runner JSON placed under
+  `docs/reports/` it also checks the tracked transcript reference,
+  size and SHA-256.
 - Simulation, native tests, and PlatformIO/CI builds are useful software
   evidence, but they are not hardware validation.

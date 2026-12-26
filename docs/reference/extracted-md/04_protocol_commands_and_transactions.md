@@ -36,7 +36,7 @@ field. Source: datasheet, pp. 14, 38, 47. Reading `DATAx_MSB` also clears the
 channel's `STATUS.UNREADCONVx` flag (datasheet, p. 48); a STATUS read does not
 (bench; see `06_modes_interrupts_status_and_faults.md`).
 
-Complete each pair. The [LDC1612 wake comparison](../../reports/20261207/wake-lsb-latch-bench-com3.md)
+Complete each pair. The [LDC1612 wake comparison](../../reports/README.md#wake-sequences)
 recorded `DATAx_LSB = 0x0000` on both channels in two delayed first reads
 after MSB-only drains. A paired drain and a case without pre-wake DATA
 reads each yielded nonzero low words. The comparison did not measure

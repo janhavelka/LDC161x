@@ -150,7 +150,7 @@ snapshots and all masks, and never claims simultaneous samples.
 
 After a profile commit, `last` and `last 0` can display the cached raw
 count using the new profile's frequency calculation or bounds. Save the
-original reading or acquire again after replay. See the [functional audit](https://github.com/janhavelka/LDC161x/blob/main/docs/functional-audit-2026-12-25.md).
+original reading or acquire again after replay. See the [functional audit](../../docs/VALIDATION_STATUS.md#cached-sample-display).
 
 The serial loop reads at most 32 characters and accepts at most one complete
 command per pass. A prompt is printed only after immediate work or a scheduled
@@ -163,12 +163,9 @@ I2C callbacks into one pass.
 a 4096-byte transmit buffer before `Serial.begin()` to reduce the risk
 of blocking boot output when the port is closed.
 
-On the [COM3 Arduino bench](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261205/boot-console-bench-com3.md),
-two `3623061` boots without an open port timed out after one transfer.
-The two reported `c52444c` boots without an open port succeeded. There
-was no per-write timing capture. A late opener received no bytes in one
-three-second window. Use `result` to inspect the boot job before starting
-another job. The ESP32-S2 TinyUSB console was outside this comparison.
+A late opener may miss boot output. Use `result` to inspect the boot job
+before starting another job. The [COM3 comparison](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#console-startup) used the
+ESP32-S3 HWCDC path. It did not cover ESP32-S2 TinyUSB.
 
 ## Discovery and placeholders
 
@@ -190,15 +187,7 @@ target, and clock plan. Production hardware needs sized external pull-ups.
 
 ## Hardware evidence
 
-The [report index](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) lists the original runs. The December
-figures are recorded summaries. On F2 (ESP32-S3, LDC1612 at `0x2A`,
-`esp32s3_likal_head`), Arduino `02dfa88` on COM18 completed 143 soak
-cycles in 12 hours and passed the final 185-command sensor gate and
-97-command lifecycle matrix. All 42,900 paced batches were fresh and
-valid on both channels. The 286,000 unpaced batches included invalid
-readings. A separate script checked 20 rounds of 55 rejection cases.
-
-On COM18 at `ef98803`, eight of 40 MCU reset trials needed another `init`.
-Of 70 cancellation and deadline trials, eight cancelled, 13 timed out
-and 49 succeeded. Earlier Arduino records include COM3 runs and F1
-(ESP32-S2, LDC1614 without sensors) on library 3.1.0.
+Arduino runs include the older [F1 no-sensor checks](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#f1-reset-and-non-reset-checks) and F2
+ESP32-S3 boards with the `esp32s3_likal_head` profile. See the
+[gate and lifecycle results](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#extended-gates-and-lifecycle), [reset trials](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#mcu-resets) and
+[two-channel soaks](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#two-channel-soaks) for the specific images, outcomes and limits.

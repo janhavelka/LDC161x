@@ -58,7 +58,7 @@ Entering sleep clears the DATA registers, error conditions, and pending
 interrupts (datasheet, pp. 12, 47); the datasheet does not state that sleep
 clears `UNREADCONVx`. On the same bench it did not: STATUS read `0x000C` while
 asleep, and each flag cleared only on the matching `DATAx_MSB` read. Source:
-[wake-freshness bench report](../../reports/20261205/wake-freshness-bench-com3.md).
+[wake-freshness bench report](../../reports/README.md#wake-sequences).
 
 ## ERROR_CONFIG and INTB
 

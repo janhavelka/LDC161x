@@ -114,12 +114,12 @@ is accepted and does not locate a conversion relative to the LSB read.
 With `sdkconfig.defaults.usb_serial_jtag` the example installs the USB
 Serial/JTAG driver and flushes prompts. The default configuration uses
 UART0. Test startup with your console and host behavior. The [boot-console
-comparison](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/20261205/boot-console-bench-com3.md)
+comparison](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#console-startup)
 used the Arduino example.
 
 After a profile commit, `last` and `last 0` can recompute cached frequency
 and bounds from the new profile. Save the original reading or acquire
-again after replay. See the [functional audit](https://github.com/janhavelka/LDC161x/blob/main/docs/functional-audit-2026-12-25.md).
+again after replay. See the [functional audit](../../../docs/VALIDATION_STATUS.md#cached-sample-display).
 
 One `PromptAction` owns the terminal prompt. Immediate commands print one
 prompt on return; asynchronous work defers it until the exact operation ID,
@@ -166,20 +166,11 @@ and the example sensor profile are bring-up conveniences. Firmware prints its
 embedded Git revision and dirty/clean status; HIL acceptance must match those
 target-reported facts, not only the host checkout.
 
-The [bench reports](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) cover this example on F2 COM3
-(ESP32-S3, LDC1612 at `0x2A`, two coils, USB Serial/JTAG). Native
-ESP-IDF v6.0.2 firmware `02dfa88` completed 75 cycles in a 12-hour
-two-channel soak and passed the final 185-command sensor and 97-command
-lifecycle gates. The separate rejection script checked 20 rounds of
-55 selected commands.
-
-At `ef98803` all 40 native MCU reset trials passed the boot check.
-Of 105 native cancellation and deadline trials, 58 cancelled, 44 timed
-out, two succeeded and one `apply` failed with detail 264. A subsequent
-`init` succeeded. ESP-IDF v6.0.1 records cover the `c8ceed1` wake
-comparison and `1992a80` gate and one-hour CH0 soak. The December raw
-files were unavailable for replay. These reports do not cover ESP32-S2,
-a UART console, LDC1614, a device at `0x2B`, INTB or SD.
+Native hardware evidence covers F2 COM3 (ESP32-S3, LDC1612 at `0x2A`,
+two coils, USB Serial/JTAG). See the [wake comparison](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#wake-sequences),
+[gate and lifecycle results](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#extended-gates-and-lifecycle), [cancellation trials](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#cancellation-and-deadlines) and
+[two-channel soaks](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#two-channel-soaks). Other targets, UART operation, LDC1614,
+a device at `0x2B`, INTB and SD remain outside these runs.
 
 Build folders (`build*/`), generated `sdkconfig` files, `managed_components/`
 and `dependencies.lock` are ignored repository-wide, so a build does not make
