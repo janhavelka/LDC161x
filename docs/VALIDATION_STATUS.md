@@ -17,7 +17,7 @@ and build procedures.
 
 ### Cached sample display
 
-**Impact.** After a profile commit, `last` and `last 0` can display a different
+**Low severity.** After a profile commit, `last` and `last 0` can display a different
 frequency or range verdict for an old sample. The batch still shows its
 original revision, raw count and quality. Until this is fixed, save the
 original reading or acquire a new batch after applying the new profile.
