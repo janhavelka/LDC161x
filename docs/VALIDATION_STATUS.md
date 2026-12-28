@@ -2,6 +2,11 @@
 
 ## Open items
 
+The [finding-by-finding review](https://github.com/janhavelka/LDC161x/blob/main/docs/FINDING_REVIEW.md)
+explains which earlier claims were fixed, narrowed or rejected. The only
+reproduced software defect still open from these reviews is in the example
+display. R1 and R2 require separate hardware evidence.
+
 | Item | Status | Next step |
 | --- | --- | --- |
 | [Cached sample display](#cached-sample-display) | Confirmed in both example CLIs on the host | Keep the acquisition profile with each cached reading or mark derived values unavailable. |
@@ -76,6 +81,11 @@ unchanged core and each CLI with the behavioral fake and configuration from
 [the CLI tests](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/test/test_cli.cpp). The two host runs produced identical
 sample output. These checks cover the example display logic. They do not
 establish a physical conversion error or exhaust all driver paths.
+
+On 28 December, a C++17 host retest at `0a06ca5` reproduced every row
+above in both CLIs with both display commands. After replay and a new
+acquisition of the same injected count, both displays correctly showed
+revision 2 and its derived values.
 
 <a name="f1-combined-read-failures"></a>
 

@@ -17,6 +17,8 @@ cited hardware evidence and vendor references. Start with the repository
 - [Findings and validation status](VALIDATION_STATUS.md) - open items,
   [CLI reproduction](VALIDATION_STATUS.md#cached-sample-display), software
   checks, hardware coverage and qualification requirements.
+- [Audit decisions by finding](https://github.com/janhavelka/LDC161x/blob/main/docs/FINDING_REVIEW.md) - evidence for each decision, including
+  corrected interpretations and duplicate findings.
 - [Bench evidence](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) - grouped observations, firmware revisions,
   original reports and raw file inventory.
 - [Release procedure](https://github.com/janhavelka/LDC161x/blob/main/docs/RELEASING.md) - maintainer preflight, commit, annotated
