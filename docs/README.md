@@ -37,8 +37,8 @@ The maintained examples have their own guides:
 Run `doxygen Doxyfile` from the repository root. The generated site starts at
 `docs/doxygen/html/index.html` and includes the public headers, the changelog,
 and the reusable integration, hardware, IDF, HIL, and validation guides.
-Repository/example `README.md` files remain linked from the main page rather
-than duplicated as generated pages. Generation fails on undocumented public
+The root `README.md` is the main page. It links to the example guides.
+Generation fails on undocumented public
 API, missing parameter documentation, or documentation errors.
 
 `docs/doxygen/` is ignored build output. Do not edit or commit it.
@@ -61,15 +61,3 @@ material are deliberately excluded from the public site.
 Keep open findings in [validation status](VALIDATION_STATUS.md#open-items).
 The [bench register](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) distinguishes rechecked raw evidence
 from reported results and points to the original records in Git history.
-
-Active implementation work may be planned as executable promptsets in a
-repository-only `prompts/` directory. A promptset is removed once all its items
-are finished. The finished 2026-12 promptset (wake freshness, pending-conversion
-naming, boot console), the F01-F34 code audit resolution with the 2026-10-03
-datasheet review, and the 2026-10-23 retained branch review remain available at
-tag `v4.0.0` (`docs/prompts/`, `docs/CODE_AUDIT_RESOLUTION.md`,
-`docs/RETAINED_BRANCH_AUDIT.md`). Superseded experiments, generated reports and
-consumer-specific ledgers likewise remain available through Git history instead
-of the current tree. Current behavior is defined by the public
-headers, root README, maintained guides above, and changelog. Hardware readiness
-still requires the evidence defined by the HIL procedure.

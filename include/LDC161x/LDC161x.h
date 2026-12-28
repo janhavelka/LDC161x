@@ -216,9 +216,9 @@ struct OperationResult {
 
 /// @brief Non-authoritative transport diagnostics. These never suppress owner requests.
 struct TransportStats {
-  uint32_t totalAttempts = 0;        ///< Saturating lifetime callback attempts.
-  uint32_t totalSuccess = 0;         ///< Saturating lifetime successful callbacks.
-  uint32_t totalFailures = 0;        ///< Saturating lifetime failed callbacks.
+  uint32_t totalAttempts = 0;        ///< Saturating callback attempts.
+  uint32_t totalSuccess = 0;         ///< Saturating successful callbacks.
+  uint32_t totalFailures = 0;        ///< Saturating failed callbacks.
   Status lastStatus = Status::Ok();  ///< Most recent callback status.
 };
 
@@ -366,8 +366,8 @@ class LDC161x {
   Status takeResult(OperationResult& out);
 
   /// Mark hardware configuration unknown after removal, reset, brownout, or
-  /// owner recovery. Performs zero I2C and preserves the supplied full status
-  /// as provenance. An active job is cancelled and produces one CANCELLED
+  /// owner recovery. Performs zero I2C and retains a non-OK reason in full.
+  /// An OK reason maps to CONFIG_DIRTY. An active job produces one CANCELLED
   /// terminal result that occupies a result slot and reserves its operation id
   /// until takeResult() drains it. Recovery can start with a different id
   /// while a slot remains free. A full queue blocks admission with
@@ -377,7 +377,7 @@ class LDC161x {
 
   /// @return Cache-only configuration fault provenance.
   ConfigFault configFault() const { return _configFault; }
-  /// @return Non-authoritative lifetime transport diagnostics.
+  /// @return Non-authoritative transport diagnostics for this binding.
   TransportStats transportStats() const { return _transportStats; }
 
   /// @brief Read and decode STATUS in one bounded callback.
@@ -389,8 +389,8 @@ class LDC161x {
   /// @return Precise precondition or transport status.
   Status readDeviceStatus(DeviceStatus& out);
   /// Observe DRDY without discarding the STATUS snapshot that may contain
-  /// destructive error evidence. An inactive enabled INTB can return
-  /// bus-silently with a zero snapshot.
+  /// destructive error evidence. Requires data-ready reporting and APPLIED_ACTIVE.
+  /// An inactive enabled INTB can return bus-silently with a zero snapshot.
   /// A STATUS read consumes DRDY, clears the latched error bits and ERR_CHAN,
   /// and de-asserts INTB, but does not clear UNREADCONVx. Do not use this as a
   /// preflight before startAcquire(): the error evidence it clears would be
@@ -566,8 +566,6 @@ class LDC161x {
   TransportStats _transportStats{};
 
   JobProgress _progress{};
-  uint8_t _jobStep = 0;
-  Channel _jobChannel = Channel::NONE;
   JobPhase _lastWritePhase = JobPhase::NONE;
   uint8_t _lastWriteRegister = INVALID_REGISTER;
   Channel _lastWriteChannel = Channel::NONE;
@@ -575,7 +573,6 @@ class LDC161x {
   DeviceStatus _scratchStatusBefore{};
   DeviceStatus _scratchStatusAfter{};
   ChannelSample _scratchSamples[4]{};
-  ChannelMask _scratchCompleted{};
 
   OperationResult _results[RESULT_CAPACITY]{};
   uint8_t _resultHead = 0;

@@ -16,13 +16,13 @@ evidence of a defect, even where the observation is accurate.
 A narrowed claim retains only the part supported by the evidence.
 The review also covers the later corrections to those reports.
 
-## Current findings
+<a name="current-findings"></a>
 
-The decisions below describe the review baseline at `0a06ca5`.
+## Findings at the review baseline
 
 | Source | Decision | Evidence and scope |
 | --- | --- | --- |
-| [25 December functional audit](https://github.com/janhavelka/LDC161x/blob/4a86966177b8ea29a9efa0b8b38124122328a456/docs/functional-audit-2026-12-25.md) #1 | **Keep, low severity** | Both `printBatch` implementations compute frequency and bounds from the current desired profile. The cached revision, quality and raw count stay intact. The [reproduction](VALIDATION_STATUS.md#reproduction) demonstrates misleading historical output without a new conversion. Count this once across both CLIs. |
+| [25 December functional audit](https://github.com/janhavelka/LDC161x/blob/4a86966177b8ea29a9efa0b8b38124122328a456/docs/functional-audit-2026-12-25.md) #1 | **Fixed after review** | Both `printBatch` implementations computed frequency and bounds from the current desired profile. The cached revision, quality and raw count stayed intact. The [regression results](VALIDATION_STATUS.md#regression-results) cover both CLIs. |
 | R1 | **Keep as a qualification requirement** | F2 provides useful LDC1612 results. The [coverage gaps](VALIDATION_STATUS.md#not-covered-by-hardware-evidence) still include populated LDC1614 channels, `0x2B`, INTB/SD and controlled faults. Qualify the actual product configuration. |
 | R2 | **Keep as two unexplained observations** | [A3](reports/README.md#two-early-stops) failed the identity read after the reset write. A4 failed discovery after upload. Detail 259 cannot identify the ACK phase or cause. The reduced A5 and A6 passes omitted reset. The direct reader also changed between A1 and A2. Repeat each sequence with bus and rail captures before prescribing a delay or a driver patch. |
 | R3 | Closed by design | [Component policy](IDF_PORT.md#source-boundary-checks) keeps the component target-independent. The CI target list limits build evidence only. |

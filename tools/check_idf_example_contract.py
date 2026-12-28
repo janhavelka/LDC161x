@@ -254,7 +254,6 @@ def main() -> int:
         fail("invalid host contract: " + "; ".join(contract_errors))
 
     main_dir = (ROOT / "examples" / "esp_idf" / "basic" / "main").resolve()
-    idf_main = main_dir / "main.cpp"
     idf_cmake = main_dir / "CMakeLists.txt"
     idf_cli = main_dir / "Ldc161xIdfCli.cpp"
     common = (ROOT / "examples" / "common").resolve()

@@ -28,7 +28,6 @@ struct FakeLdc161xDevice {
   using Status = LDC161x::Status;
   using Err = LDC161x::Err;
 
-  static constexpr uint8_t NO_REG = 0xFF;
   static constexpr uint16_t STATUS_ERROR_MASK =
       cmd::MASK_STATUS_ERR_UR | cmd::MASK_STATUS_ERR_OR |
       cmd::MASK_STATUS_ERR_WD | cmd::MASK_STATUS_ERR_AHE |
@@ -52,7 +51,6 @@ struct FakeLdc161xDevice {
   uint16_t reg[128] = {};
   uint16_t liveMsb[4] = {};
   uint16_t liveLsb[4] = {};
-  uint16_t shadowMsb[4] = {};
   uint16_t shadowLsb[4] = {};
   bool shadowValid[4] = {};
   bool lsbPending[4] = {};
@@ -249,7 +247,6 @@ private:
     for (uint8_t ch = 0; ch < 4U; ++ch) {
       liveMsb[ch] = 0U;
       liveLsb[ch] = 0U;
-      shadowMsb[ch] = 0U;
       shadowLsb[ch] = 0U;
       shadowValid[ch] = false;
     }
@@ -301,10 +298,9 @@ private:
     const int8_t msbCh = dataMsbChannel(targetReg);
     if (msbCh >= 0) {
       const uint8_t ch = static_cast<uint8_t>(msbCh);
-      shadowMsb[ch] = liveMsb[ch];
       shadowLsb[ch] = liveLsb[ch];
       shadowValid[ch] = true;
-      return shadowMsb[ch];
+      return liveMsb[ch];
     }
     const int8_t lsbCh = dataLsbChannel(targetReg);
     if (lsbCh >= 0) {

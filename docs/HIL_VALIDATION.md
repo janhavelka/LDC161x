@@ -55,11 +55,10 @@ in-progress status alone cannot pass. With no LC sensor, acquisition and stress 
 state, and error reporting only. They do not validate conversion accuracy,
 channel physics, fresh sensor cadence, or drive suitability.
 
-Here, `cancel` is the bus-silent idle-cancel command check. The base runner does
-not claim active-job cancellation timing evidence; that remains an explicit
-`NOT_RUN` gate requiring an interactive timing fixture. The confirmed raw
-CONFIG write writes the known sleeping example-profile value and is immediately followed
-by complete initialization/replay. It is not a general arbitrary-write test.
+The no-sensor plan checks idle `cancel`. Active cancellation needs an
+interactive timing fixture. The confirmed raw write `wreg 0x1A 0x3481 confirm`
+uses a fixed sleeping CONFIG value with the internal reference. It does not
+derive the value from the build profile. Full `init` follows immediately.
 
 To stress the same no-sensor matrix repeatedly in one captured run, add
 `--repeat-command-set N` (1 to 100). The runner records both the base command
@@ -166,7 +165,8 @@ as proof of the flashed image. Firmware cleanliness includes tracked and
 untracked source-tree changes; a failed Git-status query reports `unknown` and
 cannot pass acceptance. Missing address, variant channel count, exact TI
 identity, or target build identity makes the run fail. `--expected-target`
-names the required firmware-reported build target; `--expected-idf-version`
+accepts `esp32s2` or `esp32s3` and checks the firmware-reported target.
+`--expected-idf-version`
 names the exact ESP-IDF version and is required by the `idf` profile, while
 the `arduino` profile is pinned to `5.5.5`. `UNKNOWN` is also a nonzero
 verification exit, not a successful run.
@@ -232,7 +232,7 @@ the LDC161x ownership contract:
 | Applied channel modes | `--include-mode-matrix`; each physical single channel and every supported sequential length, apply/readback, acquisition, sleep/wake, then compiled-profile restoration | Requires suitable compiled settings for every channel; sensor mode requires populated, characterized coils |
 | Invalid input | `--include-invalid-inputs`; exact usage rejection and no job admission | Does not substitute for core API invalid-parameter tests |
 | Benchmark/stress | `--include-stress` for bounded protocol stress | Sample rate and physical quality require a sensor fixture |
-| Cooperative job API | Scheduled/terminal command-session correlation, progress/result snapshots, and idle cancel | Active cancellation timing remains `NOT_RUN` without an interactive fixture |
+| Cooperative job API | Scheduled/terminal command-session correlation, progress/result snapshots, and idle cancel on the no-sensor plan | Active cancellation timing remains `NOT_RUN` without an interactive fixture |
 | Destructive paths | Confirmed all-register dump and known CONFIG write followed immediately by full replay | Arbitrary raw writes are not automatic |
 | Manual fixtures | Unrequested checks are listed as `NOT_RUN`; SD/INTB/drive opt-ins send their diagnostic commands | Physical behavior still needs independent observation; address/variant, unplug, stuck-bus, and active-cancel setup is external |
 
@@ -273,8 +273,10 @@ new run. A failed mode matrix may leave the last applied profile in place.
 
 Run these only when hardware and operator setup explicitly support them:
 
-- Address `0x2B` requires rebuilding with an explicit `ADDR_VDD` profile; the
-  runner records `--include-address-0x2b` as a skipped external setup item.
+- Strap ADDR high, build with `ADDR_VDD` and pass `--address 0x2B` to
+  check that address. `--include-address-0x2b` requests this gate without
+  changing the address. With another address the gate remains `NOT_RUN`
+  and an otherwise passing run becomes `UNKNOWN`.
 - `--include-stress` runs the bounded cooperative `stress`, confirmed
   `stress_mix`, protocol-complete `stress_id`, and short CLI `soak` sessions
   for either firmware profile; `--stress-count` sets the iteration count
@@ -286,10 +288,10 @@ Run these only when hardware and operator setup explicitly support them:
 - `--include-busfreq-stress` appends the confirmed bounded `stress_busfreq`
   session: repeated owner 100/400 kHz switch and restore, applied-state
   invalidation, and full re-initialization.
-- `--include-config-matrix` exercises every safe cache-only setting family,
-  legal enum values and per-physical-channel numeric boundaries. It never
-  commits the staged profile; it finishes with profile reset, validation,
-  discard, and a live-driver state snapshot.
+- `--include-config-matrix` stages common settings, all 12 reporting routes
+  and per-channel count, divider and offset boundaries. It omits drive codes
+  and sensor bounds. It resets the candidate before validation, discards it
+  and checks driver state. It never commits these edits.
 - `--include-mode-matrix` applies each single channel and every sequential mode
   (0/1 for LDC1612; 0/1, 0/1/2, 0/1/2/3 for LDC1614), verifies register readback,
   acquires each selected channel, and checks sleep/wake. It starts each mode
@@ -309,10 +311,12 @@ Run these only when hardware and operator setup explicitly support them:
   in-range and free of errors. `newer_pending=1` alone is accepted.
   The selected channel was unread again at STATUS-after. The bit gives
   no count of missed conversions or timing relative to the LSB read.
-- SD shutdown/wake if SD is wired and controlled.
-- INTB observation if INTB is wired to a host GPIO or analyzer.
-- Unplug/replug or induced NACK.
-- Stuck-bus fixture tests.
+- `--include-sd` asserts and releases SD, checks pin status, then runs
+  `init`, `wake` and `drv`. Use wired owner controls and qualify the pulse
+  and release delay on the fixture.
+- `--include-intb` requests a pin observation. Check timing independently.
+- `--include-unplug` and `--include-stuck-bus` request manual fixtures.
+  The runner leaves them `NOT_RUN`, so the run cannot pass those gates.
 - A bounded automated soak on either Arduino or native ESP-IDF uses
   `--include-long-soak --soak-duration-s <seconds>` (at most 86,400 s). The
   no-sensor cycle remains the protocol/recovery cycle above. A sensor cycle
@@ -329,11 +333,11 @@ Run these only when hardware and operator setup explicitly support them:
 - Drive-current/coil tuning with oscilloscope or an application-specific
   amplitude procedure.
 
-Example sensor-equipped native ESP-IDF run after configuring all populated
-channels in the firmware build:
+Example for a two-channel ESP32-S3 sensor fixture using native ESP-IDF and
+an independently configured profile for both channels.
 
 ```sh
-python tools/ldc161x_hil_runner.py --profile idf --port "<port>" --operator "<name>" --board "<board and coils>" --expected-target esp32s3 --expected-idf-version "<exact IDF version>" --expected-firmware-commit "<flashed clean Git SHA>" --include-mode-matrix --mode-sample-count 10 --include-reset-stress --stress-count 100 --include-long-soak --soak-duration-s 3600 --soak-sample-count 20 --sample-rate-channel 0 --require-run --json-out sensor-hil.json --raw-transcript-out sensor-hil.serial.txt
+python tools/ldc161x_hil_runner.py --profile idf --port "<port>" --operator "<name>" --board "<board and coils>" --expected-target esp32s3 --channel-count 2 --serial-dtr off --serial-rts off --command-timeout-s 60 --expected-idf-version "<exact IDF version>" --expected-firmware-commit "<flashed clean Git SHA>" --include-mode-matrix --mode-sample-count 10 --include-reset-stress --stress-count 100 --include-long-soak --soak-duration-s 3600 --soak-sample-count 20 --sample-rate-channel 0 --require-run --json-out sensor-hil.json --raw-transcript-out sensor-hil.serial.txt
 ```
 
 Each sensor `read`/`last` must contain exactly the selected channel rows, coherent

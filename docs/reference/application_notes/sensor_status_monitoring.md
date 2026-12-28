@@ -24,9 +24,15 @@
 - DATA_CHx error bits are **not sticky** — cleared by next successful conversion or by reading the register.
 
 ## Summary
-The LDC1612/LDC1614 provide comprehensive error and status reporting through three mechanisms. The DATA_CHx output registers embed error flags in the four MSBs alongside conversion data. The STATUS register (0x18) provides a global view of all error conditions with channel identification. The INTB pin provides hardware interrupt notification when errors or data-ready conditions occur.
+`ERROR_CONFIG` (0x19) controls which faults appear in DATA and which
+latch in STATUS. Zero-count has no DATA route. DRDY requires `DRDY_2INT`.
+With INTB enabled, routed STATUS events can also assert the pin.
 
-Error reporting is highly configurable through the ERROR_CONFIG register (0x19). Each error type can be independently routed to the DATA output registers (via `*_ERR2OUT` bits) and/or to the STATUS register and INTB pin (via `*_ERR2INT` bits). The STATUS register bits are sticky — they latch on first occurrence and are cleared by reading STATUS or by reading the DATAx_MSB register of the channel named in ERR_CHAN (datasheet pp. 26, 47; SNOA959 Table 4, p. 10). If an error occurs on CH0 and is not cleared before CH1 errors, the CH1 error will be missed unless INTB-based reporting is also used (reading STATUS clears the error and re-arms INTB for the next event).
+STATUS records a channel in `ERR_CHAN`. Reading STATUS or the named
+channel's `DATAx_MSB` clears the latched error (datasheet pp. 26, 47 and
+SNOA959 Table 4, p. 10). Another channel's fault can be missed while the
+first is latched. INTB can notify the owner to service STATUS promptly,
+but it cannot preserve a history of concurrent faults.
 
 Data readiness can be detected via the DRDY bit in STATUS, the CHx_UNREADCONV bits for per-channel notification in multi-channel mode, or by polling at a calculated fixed interval when the LDC and MCU share a clock source.
 

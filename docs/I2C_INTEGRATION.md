@@ -43,10 +43,10 @@ the job and preserves reset/write provenance. Once reset may have reached the
 device, applied state is unknown; the application owns any bus/device recovery
 and complete reinitialization.
 
-The maintained ESP32 diagnostic demonstrates one explicit controller-recovery
-policy for its sole owned device handle: remove the device, delete and recreate
-the bus, and recreate the handle. It deliberately does not run a blind line
-clear and does not treat an address-only ACK as device admission. TI documents
+The maintained ESP32 diagnostic removes the optional discovery handle and
+the primary device handle, recreates the bus and restores the primary handle.
+Discovery registers the alternate address on demand. Recovery does not pulse
+the lines or use an address-only ACK for admission. TI documents
 that early termination or a forbidden SDA pulse can corrupt an LDC161x I2C
 transaction, while the ESP-IDF 5.5.5 bundled in the pinned Arduino platform
 returns the same raw `ESP_ERR_INVALID_STATE` (`259`) for an ordinary
@@ -80,7 +80,9 @@ authority for a second controller reconstruction or a physical line clear.
    `poll(nowMs, ...)` use one owner timeline. Natural `uint64_t` wrap is safe
    for deadline horizons shorter than 2^63 ms; extend a wrapping 32-bit
    millisecond clock to 64 bits before passing it to the driver.
-3. Start one job. Starting validates and reserves state but performs zero I2C.
+3. Start one job without I2C. `IN_PROGRESS` means the driver reserved a
+   result slot and needs polling. `startWake()` on an already active device
+   can return `OK` immediately without a job or a terminal result.
 4. On each owner service pass, call `poll(nowMs, budget)`. A normal shared-bus
    policy can use budget one. A larger explicit budget is allowed for startup
    or maintenance scheduling.
@@ -148,11 +150,12 @@ failed transaction does not prove address NACK: some backends populate counts
 only on complete success. Use `I2C_ERROR` with the original backend detail when
 the failing phase is unknown, preserving possible write effects.
 
-Cancellation is idempotent and issues no callback. Cancelling acquisition
-discards private scratch and leaves the previous complete batch untouched.
-Cancelling after a possible configuration mutation records dirty/unknown
-applied state. A new operation can start immediately when result capacity is
-available; the cancelled operation's ID cannot be mistaken for the replacement.
+Cancellation is idempotent and issues no callback. An active job produces a
+`CANCELLED` result with a zero completion timestamp, including when cancelled
+by `invalidateAppliedState()`. Cancelling acquisition discards private scratch
+and preserves earlier queued results. Possible configuration changes leave
+applied state dirty or unknown. Drain the FIFO before `end()` if you need the
+results. `end()` discards active work and queued results.
 
 ## Applied state and recovery
 
@@ -224,7 +227,12 @@ cannot preserve every raw count. Publish derived engineering values separately,
 with units and calibration, while retaining the masks, STATUS snapshots,
 quality, configuration revision, and original fault/effect provenance.
 
-INTB routing and the optional `Config::intbAsserted` callback are independent.
-An application may own the GPIO interrupt entirely; its ISR should only notify
-the serialized owner. Without the observer callback, `readDataReady()` reads
-STATUS directly, while `readIntb()` reports that no observer is available.
+`readDataReady()` requires `APPLIED_ACTIVE` and `errorReporting.dataReady`.
+Disabling DRDY reporting returns `INVALID_CONFIG` without I2C on a bound
+driver. An enabled observer reporting inactive INTB returns `ready=false`
+without reading STATUS. Otherwise, in the absence of an observer error, the
+driver reads STATUS directly.
+
+`readIntb()` requires both an enabled INTB output and an `intbAsserted`
+callback. An application can instead own the GPIO interrupt and have its ISR
+notify the serialized owner.

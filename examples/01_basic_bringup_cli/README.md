@@ -55,8 +55,8 @@ callback per `loop()` pass. Terminal results are consumed through
 The Arduino and native ESP-IDF diagnostics share
 `examples/esp32/I2cMasterTransport.*`. A combined register read is one bounded
 `i2c_master_transmit_receive()` transaction. Explicit owner recovery removes
-the diagnostic's device handle, deletes/recreates its sole owned bus, and
-recreates the device handle. It does not pulse SCL, line-clear, or use an
+the optional discovery handle and primary handle, recreates the bus and
+restores the primary device. It does not pulse SCL, line-clear, or use an
 address-only probe as evidence that the LDC recovered. The command reports only
 controller-resource reconstruction; full `init` identity and replay remains
 mandatory. The repository pins pioarduino `55.03.311` (ESP-IDF 5.5.5), where an
@@ -117,13 +117,15 @@ The accepted `error` fields are `data-under`, `data-over`, `data-watchdog`,
 `status-zero-count`, and `data-ready`; `errors show|all|none` handles the whole
 set.
 
-Commands that may mutate hardware, invalidate trust, reconstruct the bus, or
-perform broad/raw destructive reads require the literal `confirm` token as
-shown in `help`. The explicit semantic `status`, `status_raw`, `ready`, and
-acquisition commands do not require confirmation; they retain and print their
-destructive STATUS evidence. Raw register writes make the applied configuration
-unknown and must be followed by complete `init` before trusted acquisition.
-The diagnostic `verify` command does not restore applied-state trust.
+Follow `help` for the literal `confirm` token on commands such as `wreg`,
+destructive `reg` reads, `dump all`, `resetreapply` and `busrecover`.
+`init`, `apply`, `sleep`, `wake`, `status`, `ready` and `read` need no confirmation.
+Reading STATUS or DATA can consume evidence.
+
+After a raw write that may have reached the chip, check `drv`. Use `apply`
+for `DIRTY` with retained identity and `init` for `UNKNOWN`, including a
+possible `RESET_DEV` write. A confirmed address NACK leaves trust unchanged.
+`verify` checks register readback without restoring trust.
 
 Every multi-transfer core job and CLI diagnostic session is cooperative.
 `service()` performs at most one physical I2C attempt per Arduino `loop()` pass;

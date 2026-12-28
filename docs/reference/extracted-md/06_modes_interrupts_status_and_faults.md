@@ -89,7 +89,7 @@ See [Protocol notes](04_protocol_commands_and_transactions.md#register-reads).
 
 ## Fault Interpretation
 
-Under-range and over-range can also be inferred from raw data extremes:
+For fresh conversions, the driver also infers range faults from the raw count.
 `0x0000000` for under-range and `0x0FFFFFFF` for over-range. Source: datasheet,
 p. 38.
 

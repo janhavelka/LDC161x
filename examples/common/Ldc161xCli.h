@@ -262,7 +262,6 @@ class Cli {
   };
 
   struct SessionStats {
-    uint32_t requested = 0;
     uint32_t completed = 0;
     uint32_t passed = 0;
     uint32_t failed = 0;
@@ -304,11 +303,9 @@ class Cli {
     uint16_t manufacturerId = 0;
     uint16_t deviceId = 0;
     uint32_t initialFrequencyHz = 0;
-    uint32_t activeFrequencyHz = 0;
     uint32_t firstFailureIteration = UINT32_MAX;
     LDC161x::Status restoreStatus = LDC161x::Status::Ok();
-    LDC161x::DeviceStatus lastReadyStatus{};
-    bool hasReadyStatus = false;
+    uint16_t lastReadyRaw = 0;
     SessionStats stats{};
   };
 
@@ -405,7 +402,6 @@ class Cli {
   bool _colorEnabled = true;
   bool _verbose = false;
   bool _promptDeferred = false;
-  uint64_t _lastNowMs = 0;
   I2cTransferStats _transferBaseline{};
 };
 

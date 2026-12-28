@@ -2,7 +2,6 @@
 
 #include <cerrno>
 #include <cinttypes>
-#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -888,13 +887,6 @@ bool Ldc161xIdfCli::parseLine(const char* input, ParsedLine& parsed) const {
     if (*cursor == '\0') break;
     if (parsed.argc >= MAX_TOKENS) {
       logError("too many arguments (maximum %u)", static_cast<unsigned>(MAX_TOKENS));
-      parsed.argc = 0;
-      return false;
-    }
-    if (static_cast<unsigned char>(*cursor) < 0x21U ||
-        static_cast<unsigned char>(*cursor) > 0x7EU) {
-      logError("input contains a non-printable character");
-      parsed.argc = 0;
       return false;
     }
     parsed.argv[parsed.argc++] = cursor;
@@ -902,7 +894,6 @@ bool Ldc161xIdfCli::parseLine(const char* input, ParsedLine& parsed) const {
       const unsigned char value = static_cast<unsigned char>(*cursor);
       if (value < 0x21U || value > 0x7EU) {
         logError("input contains a non-printable character");
-        parsed.argc = 0;
         return false;
       }
       ++cursor;
@@ -979,10 +970,7 @@ void Ldc161xIdfCli::printHelp() const {
 }
 
 void Ldc161xIdfCli::ensureStagedProfile() {
-  if (_stagedInitialized) return;
-  _stagedConfig = _device.isBound() ? _device.config() : makeDefaultConfig();
-  _stagedInitialized = true;
-  _stagedDirty = false;
+  if (!_stagedInitialized) discardStagedProfile();
 }
 
 void Ldc161xIdfCli::discardStagedProfile() {
@@ -992,8 +980,7 @@ void Ldc161xIdfCli::discardStagedProfile() {
 }
 
 void Ldc161xIdfCli::resetStagedProfile() {
-  const LDC161x::Config defaults = makeDefaultConfig();
-  _stagedConfig = defaults;
+  _stagedConfig = makeDefaultConfig();
   if (_device.isBound()) {
     const LDC161x::Config& desired = _device.config();
     // Binding identity is an application/platform fact, never a staged CLI
@@ -1241,7 +1228,7 @@ void Ldc161xIdfCli::printProgress() const {
          sessionPhaseName(_session.phase),
          static_cast<unsigned>(_session.phase),
          static_cast<unsigned long>(_session.stats.completed),
-         static_cast<unsigned long>(_session.stats.requested),
+         static_cast<unsigned long>(_session.count),
          static_cast<unsigned long>(_session.stats.passed),
          static_cast<unsigned long>(_session.stats.failed),
          static_cast<unsigned long>(_session.stats.skipped));
@@ -1540,7 +1527,7 @@ PromptAction Ldc161xIdfCli::handleProfile(const ParsedLine& line) {
            appliedName(_device.appliedConfigState()));
     printStatus(status);
     if (status.ok() && wasDirty) {
-      println("Run 'apply' to replay and verify the committed profile.");
+      println("Run 'apply' to replay the profile, then 'verify' for readback.");
     }
     return promptActionForCurrentState();
   }
@@ -1933,8 +1920,7 @@ LDC161x::Status Ldc161xIdfCli::scheduleCommandJob(CommandId command,
         "CLI monotonic clock callback is required for asynchronous work");
   }
   const LDC161x::OperationId operation = nextOperationId();
-  const uint64_t started = nowMs();
-  const uint64_t deadline = started + deadlineMs;
+  const uint64_t deadline = nowMs() + deadlineMs;
   LDC161x::Status status;
   if (kind == LDC161x::JobKind::INITIALIZE) {
     status = _device.startInitialize(operation, deadline);
@@ -1955,7 +1941,6 @@ LDC161x::Status Ldc161xIdfCli::scheduleCommandJob(CommandId command,
     _pending.id = operation;
     _pending.kind = kind;
     _pending.command = command;
-    _pending.startedMs = started;
     _promptDeferred = true;
     printf("CLI scheduled: command=%s session=0 operation=%" PRIu64
            " deadline_ms=%" PRIu64 " mask=0x%02X\n",
@@ -2078,7 +2063,6 @@ LDC161x::Status Ldc161xIdfCli::startSession(SessionKind kind, CommandId command,
   _session.periodMs = periodMs;
   _session.channel = channel;
   _session.discoveryAddress = FIRST_LDC_ADDRESS;
-  _session.stats.requested = count;
   _session.stats.startedMs = nowMs();
   switch (kind) {
     case SessionKind::PROBE: _session.phase = SessionPhase::PROBE_MANUFACTURER; break;
@@ -2104,7 +2088,6 @@ LDC161x::Status Ldc161xIdfCli::startSession(SessionKind kind, CommandId command,
       break;
     case SessionKind::STRESS_BUS_FREQ: {
       _session.initialFrequencyHz = initialBus.frequencyHz;
-      _session.activeFrequencyHz = initialBus.frequencyHz;
       _session.phase = SessionPhase::STRESS_BUS_FREQ_SWITCH;
       break;
     }
@@ -2234,37 +2217,37 @@ void Ldc161xIdfCli::printSessionSummary() const {
     case SessionKind::WATCH:
       printf("Watch results: requested=%lu completed=%lu failed=%lu elapsed_ms=%" PRIu64
              "\n",
-             static_cast<unsigned long>(_session.stats.requested),
+             static_cast<unsigned long>(_session.count),
              static_cast<unsigned long>(_session.stats.completed),
              static_cast<unsigned long>(_session.stats.failed), elapsed);
       break;
     case SessionKind::SAMPLE_RATE:
       printf("SampleRate result: requested=%lu ok=%lu fail=%lu elapsed_ms=%" PRIu64
              " hz=%.6f ready_checks=%lu ready_status_raw=0x%04X\n",
-             static_cast<unsigned long>(_session.stats.requested),
+             static_cast<unsigned long>(_session.count),
              static_cast<unsigned long>(_session.stats.passed),
              static_cast<unsigned long>(_session.stats.failed), elapsed, hz,
              static_cast<unsigned long>(_session.readyChecks),
-             _session.hasReadyStatus ? _session.lastReadyStatus.raw : 0U);
+             static_cast<unsigned>(_session.lastReadyRaw));
       break;
     case SessionKind::STRESS:
       printf("Stress result: requested=%lu ok=%lu fail=%lu elapsed_ms=%" PRIu64
              " hz=%.6f\n",
-             static_cast<unsigned long>(_session.stats.requested),
+             static_cast<unsigned long>(_session.count),
              static_cast<unsigned long>(_session.stats.passed),
              static_cast<unsigned long>(_session.stats.failed), elapsed, hz);
       break;
     case SessionKind::STRESS_MIX:
       printf("StressMix results: requested=%lu ok=%lu fail=%lu elapsed_ms=%" PRIu64
              "\n",
-             static_cast<unsigned long>(_session.stats.requested),
+             static_cast<unsigned long>(_session.count),
              static_cast<unsigned long>(_session.stats.passed),
              static_cast<unsigned long>(_session.stats.failed), elapsed);
       break;
     case SessionKind::STRESS_ID:
       printf("IdentityStress result: requested=%lu completed=%lu ok=%lu fail=%lu "
              "first_failure_iteration=%ld elapsed_ms=%" PRIu64 " hz=%.6f\n",
-             static_cast<unsigned long>(_session.stats.requested),
+             static_cast<unsigned long>(_session.count),
              static_cast<unsigned long>(_session.stats.completed),
              static_cast<unsigned long>(_session.stats.passed),
              static_cast<unsigned long>(_session.stats.failed),
@@ -2276,7 +2259,7 @@ void Ldc161xIdfCli::printSessionSummary() const {
     case SessionKind::STRESS_RESET:
       printf("ResetStress result: requested=%lu completed=%lu ok=%lu fail=%lu "
              "first_failure_iteration=%ld elapsed_ms=%" PRIu64 "\n",
-             static_cast<unsigned long>(_session.stats.requested),
+             static_cast<unsigned long>(_session.count),
              static_cast<unsigned long>(_session.stats.completed),
              static_cast<unsigned long>(_session.stats.passed),
              static_cast<unsigned long>(_session.stats.failed),
@@ -2285,23 +2268,25 @@ void Ldc161xIdfCli::printSessionSummary() const {
                  : static_cast<long>(_session.firstFailureIteration),
              elapsed);
       break;
-    case SessionKind::STRESS_BUS_FREQ:
+    case SessionKind::STRESS_BUS_FREQ: {
+      const uint32_t activeHz = _platform.i2cBusInfo(_platform.user).frequencyHz;
       printf("BusFrequencyStress result: requested=%lu completed=%lu ok=%lu fail=%lu "
              "initial_hz=%lu active_hz=%lu restored_hz=%lu restore_code=%u "
              "first_failure_iteration=%ld elapsed_ms=%" PRIu64 "\n",
-             static_cast<unsigned long>(_session.stats.requested),
+             static_cast<unsigned long>(_session.count),
              static_cast<unsigned long>(_session.stats.completed),
              static_cast<unsigned long>(_session.stats.passed),
              static_cast<unsigned long>(_session.stats.failed),
              static_cast<unsigned long>(_session.initialFrequencyHz),
-             static_cast<unsigned long>(_session.activeFrequencyHz),
-             static_cast<unsigned long>(_session.activeFrequencyHz),
+             static_cast<unsigned long>(activeHz),
+             static_cast<unsigned long>(activeHz),
              static_cast<unsigned>(_session.restoreStatus.code),
              _session.firstFailureIteration == UINT32_MAX
                  ? -1L
                  : static_cast<long>(_session.firstFailureIteration),
              elapsed);
       break;
+    }
     case SessionKind::SOAK:
       printf("Soak results: seconds=%lu cycles=%lu ok=%lu fail=%lu elapsed_ms=%" PRIu64
              "\n",
@@ -2358,14 +2343,9 @@ void Ldc161xIdfCli::printSessionSummary() const {
 void Ldc161xIdfCli::finishSession(const LDC161x::Status& status, const char* outcome) {
   const CommandId command = _session.command;
   const uint32_t sessionId = _session.id;
-  if (_session.kind == SessionKind::STRESS_BUS_FREQ) {
-    if (_platform.i2cBusInfo != nullptr) {
-      _session.activeFrequencyHz =
-          _platform.i2cBusInfo(_platform.user).frequencyHz;
-    }
-    if (status.code == LDC161x::Err::CANCELLED) {
-      _session.restoreStatus = status;
-    }
+  if (_session.kind == SessionKind::STRESS_BUS_FREQ &&
+      status.code == LDC161x::Err::CANCELLED) {
+    _session.restoreStatus = status;
   }
   printSessionSummary();
   if (_session.stats.hasFailure) {
@@ -2400,7 +2380,7 @@ void Ldc161xIdfCli::advanceSamplingSession(uint64_t now) {
                     _session.stats.failed == 0U ? "SUCCESS" : "FAILED");
       return;
     }
-  } else if (_session.stats.completed >= _session.stats.requested) {
+  } else if (_session.stats.completed >= _session.count) {
     finishSession(_session.stats.failed == 0U
                       ? LDC161x::Status::Ok()
                       : _session.stats.lastFailure,
@@ -2458,7 +2438,7 @@ void Ldc161xIdfCli::advanceMixedSession() {
                   "CANCELLED");
     return;
   }
-  if (_session.stats.completed >= _session.stats.requested) {
+  if (_session.stats.completed >= _session.count) {
     finishSession(_session.stats.failed == 0U
                       ? LDC161x::Status::Ok()
                       : _session.stats.lastFailure,
@@ -2715,7 +2695,6 @@ void Ldc161xIdfCli::advanceBusFrequencyStressSession() {
     _session.restoreStatus = _platform.i2cSetFrequency(
         _session.initialFrequencyHz, _platform.user);
     const I2cBusInfo restored = _platform.i2cBusInfo(_platform.user);
-    _session.activeFrequencyHz = restored.frequencyHz;
     if (_session.restoreStatus.ok() &&
         (!restored.open ||
          restored.frequencyHz != _session.initialFrequencyHz)) {
@@ -2758,7 +2737,6 @@ void Ldc161xIdfCli::advanceBusFrequencyStressSession() {
   LDC161x::Status changed =
       _platform.i2cSetFrequency(requestedHz, _platform.user);
   const I2cBusInfo active = _platform.i2cBusInfo(_platform.user);
-  _session.activeFrequencyHz = active.frequencyHz;
   if (changed.ok() &&
       (!active.open || active.frequencyHz != requestedHz)) {
     changed = LDC161x::Status::Error(
@@ -3236,8 +3214,7 @@ void Ldc161xIdfCli::handleSessionOperationResult(
       const LDC161x::DeviceStatus& observed = batch.statusBefore;
       ++_session.readyChecks;
       ++_session.sampleReadyChecks;
-      _session.lastReadyStatus = observed;
-      _session.hasReadyStatus = observed.observed;
+      _session.lastReadyRaw = observed.observed ? observed.raw : 0U;
       printf("samplerate_ready sample=%lu check=%lu ready=%u status_snapshot=%u "
              "status_raw=0x%04X code=%u deadline_ms=%" PRIu64 "\n",
              static_cast<unsigned long>(_session.index),
@@ -3409,11 +3386,11 @@ void Ldc161xIdfCli::stopActiveWork() {
 }
 
 PromptAction Ldc161xIdfCli::service() {
-  _lastNowMs = nowMs();
+  const uint64_t now = nowMs();
   if (_device.jobProgress().active) {
     // A service pass that polls never also invokes a direct diagnostic
     // callback. Terminal results are cache-only to drain after the poll.
-    (void)_device.poll(_lastNowMs, 1U);
+    (void)_device.poll(now, 1U);
     drainResults();
     if (_promptDeferred && !asynchronousWorkActive()) {
       _promptDeferred = false;
@@ -3425,7 +3402,7 @@ PromptAction Ldc161xIdfCli::service() {
   drainResults();
   if (_pending.owner == OperationOwner::NONE &&
       _session.kind != SessionKind::NONE) {
-    advanceSession(_lastNowMs);
+    advanceSession(now);
   }
   if (_promptDeferred && !asynchronousWorkActive()) {
     _promptDeferred = false;
@@ -3905,7 +3882,7 @@ PromptAction Ldc161xIdfCli::handleCommand(CommandId id, const ParsedLine& line) 
     ensureStagedProfile();
     printf("address=0x%02X build_profile_only=1\n",
            static_cast<unsigned>(_stagedConfig.i2cAddress));
-    println("Change BoardConfig/transport identity, then end, reopen the device, and bind.");
+    println("Update the firmware address and transport settings, then rebuild and rebind.");
     return promptActionForCurrentState();
   }
   if (id == CommandId::VARIANT) {
@@ -3914,7 +3891,7 @@ PromptAction Ldc161xIdfCli::handleCommand(CommandId id, const ParsedLine& line) 
     printf("variant=%s variant_channels=%u build_profile_only=1\n",
            variantName(_stagedConfig.variant),
            static_cast<unsigned>(physicalChannelCount(_stagedConfig.variant)));
-    println("Change BoardConfig and the complete channel profile, then end/rebuild/rebind.");
+    println("Update the firmware variant and channel profile, then rebuild and rebind.");
     return promptActionForCurrentState();
   }
   if (id == CommandId::MODE || id == CommandId::REFCLK ||

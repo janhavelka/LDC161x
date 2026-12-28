@@ -1,10 +1,9 @@
 # Release procedure
 
-`library.json` is the version source of truth. Release tags must be annotated
-and are immutable once pushed; the historical `v2.0.0` tag is lightweight and
-is deliberately not rewritten. Run every command from the repository root on
-the intended release commit; on Windows, invoke PlatformIO only through
-`scripts\pio.cmd`.
+`library.json` is the version source of truth. Use annotated tags for new releases.
+Published tags are immutable, including the historical lightweight `v2.0.0`.
+Run every command from the repository root on the intended release commit.
+On Windows, invoke PlatformIO only through `scripts\pio.cmd`.
 
 ## 1. Prepare the release candidate
 
@@ -77,8 +76,10 @@ git push origin main
 if ($LASTEXITCODE -ne 0) { throw "Release push failed" }
 ```
 
-Wait for every required GitHub Actions job on that `main` commit to pass. With
-GitHub CLI installed, the status can also be inspected with:
+Check every commit pushed for this release. Investigate each failed run,
+push the correction and verify the replacement. Record each failure, its
+cause and the fixing commit. Wait for every required job on the exact final
+`main` commit to pass before tagging. Inspect the candidate with GitHub CLI.
 
 ```powershell
 gh run list --commit $releaseSha --limit 5
@@ -89,7 +90,7 @@ gh run watch $releaseRun --exit-status
 
 ## 4. Create and push the annotated tag
 
-Create the tag locally so it is annotated rather than a lightweight tag:
+Create the annotated tag locally and push it after checking the release commit.
 
 ```powershell
 git fetch --prune --tags
@@ -101,7 +102,7 @@ if ((git status --porcelain) -or (git rev-parse HEAD) -ne $releaseSha -or
     throw "Release candidate changed; repeat validation and CI before tagging"
 }
 git tag --list $tag
-if (git tag --list $tag) { throw "Release tag already exists; never replace it" }
+if (git tag --list $tag) { throw "Tag exists. Check publication and tag CI before proceeding." }
 $releaseRuns = gh run list --workflow ci.yml --commit $releaseSha --limit 1 --json status,conclusion | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or -not $releaseRuns -or
     $releaseRuns[0].status -ne 'completed' -or
@@ -117,8 +118,19 @@ if ($LASTEXITCODE -ne 0) { throw "Release tag push failed" }
 
 The status must be clean, the existing-tag query must print nothing, and the
 listed CI run must be complete and successful. The tagged commit must be the
-reviewed green `main` commit. If any check differs, stop instead of moving or
-replacing a tag.
+reviewed green `main` commit.
+
+### Verify the tag before publication
+
+Check that the tag push triggered its own CI run for `$tag` at `$releaseSha`
+and wait for all required jobs to pass. The current `ci.yml` runs on pushes
+to `main` and pull requests targeting `main`. It has no tag trigger. Until
+tag CI is available, publication is blocked by the repository release rules.
+
+If the tag run fails, fix the cause on `main`, repeat validation and CI, and
+move only the **unpublished** tag to the verified commit. Verify the new
+tag run and report the failed run, cause and fixing commit. Never move a
+published tag.
 
 ## 5. Publish the GitHub release
 

@@ -118,22 +118,13 @@ The original CLI printed `unavailable` and code 3 for CH1.
 
 The Unity fixture in `test/test_cli.cpp` ran separately against each CLI
 on Windows with MinGW g++ 15.2.0. Six of 27 CLI tests failed against the
-original sources. All 27 passed on each corrected implementation. Both
-classes grew from 1160 to 1264 bytes on this host ABI (2048-byte limit).
-These are host results only.
+original sources. At `375d9e2`, all 27 passed on each implementation and
+both CLI objects measured 1264 bytes, up from 1160. After the session cleanup,
+all 27 passed again on each implementation and each object measured 1232
+bytes on the same host ABI (2048-byte limit). These are host measurements.
 
-For this check, temporary copies of `test_cli.cpp` supplied empty
-`setUp` and `tearDown` functions and a Unity main calling
-`registerLdc161xCliTests()` between `UNITY_BEGIN()` and `UNITY_END()`.
-The IDF copy substituted the IDF header, namespace `ldc161x_idf_cli`
-and class `Ldc161xIdfCli`. Each main also printed the class size.
-The two compilations used the following inputs, with fixed build date
-and time definitions for the version test.
-
-```text
-g++ -std=c++17 -I. -Iinclude -I.pio/libdeps/native/Unity/src -DLDC161X_BUILD_DATE='"2026-12-28"' -DLDC161X_BUILD_TIME='"12:00:00"' arduino.cpp examples/common/Ldc161xCli.cpp src/LDC161x.cpp .pio/libdeps/native/Unity/src/unity.c -o arduino.exe
-g++ -std=c++17 -I. -Iinclude -I.pio/libdeps/native/Unity/src -DLDC161X_BUILD_DATE='"2026-12-28"' -DLDC161X_BUILD_TIME='"12:00:00"' idf.cpp examples/esp_idf/basic/main/Ldc161xIdfCli.cpp src/LDC161x.cpp .pio/libdeps/native/Unity/src/unity.c -o idf.exe
-```
+The [original host procedure](https://github.com/janhavelka/LDC161x/blob/375d9e2c46ac3ea896b18b94387bec6c62136657/docs/VALIDATION_STATUS.md#regression-results)
+describes the temporary Unity entry points and the IDF fixture substitutions.
 
 <a name="reported-hardware-evidence"></a>
 
@@ -215,6 +206,8 @@ gives the following limits on reuse.
   `02dfa88` kept that code and included a host runner fix.
 - From `02dfa88` to `v4.0.1` only the version definitions changed in those
   sources. They remained unchanged through review commit `3dc6dc0`.
+- Later commits changed the diagnostic CLIs and driver internals. The
+  recorded bench results apply to the firmware revisions listed above.
 
 None of these comparisons establishes binary identity, a matching build
 environment or product qualification. Repeat HIL on the exact product image.
@@ -222,7 +215,7 @@ environment or product qualification. Repeat HIL on the exact product image.
 The retired review is available with
 `git show v4.0.0:docs/RETAINED_BRANCH_AUDIT.md`. Its R3 was closed on
 10 December 2026 when the component was kept target-independent. See
-[Native ESP-IDF integration](IDF_PORT.md#source-boundary-checks).
+[Native ESP-IDF integration](IDF_PORT.md).
 
 <a name="required-software-checks"></a>
 
@@ -262,5 +255,5 @@ pinned `pyserial` dependency into the Python environment used for serial HIL.
 Run Doxygen from the repository root; `Doxyfile` treats documentation warnings
 as errors. On Linux or macOS, use `pio` in place of the Windows wrapper. The
 source-contract checker does not prove that the native ESP-IDF example
-compiles; [Native ESP-IDF integration](IDF_PORT.md#building-the-native-example)
+compiles; [Native ESP-IDF integration](IDF_PORT.md)
 gives the build commands.

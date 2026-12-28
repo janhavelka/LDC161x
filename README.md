@@ -11,16 +11,13 @@ required. The maintained Arduino examples target ESP32-S2/S3, and the native
 ESP-IDF component and example are target-independent (CI builds ESP32-S2,
 ESP32-S3 and ESP32-P4). Framework dependencies stay outside the library.
 
-The current release is **4.0.1**, a patch release with no code change from
-4.0.0: it corrects API comments and documentation, fixes the HIL runner,
-adds ESP32-P4 to the CI builds and adds hardware evidence; see the
-[4.0.1 changes](CHANGELOG.md#401---2026-12-11). 4.0.0 renamed the package
-from `LDC1614` to `LDC161x`, replaced `wake()` with the poll-driven
-`startWake()` job, and renamed the pending-conversion evidence; see Migration
-from 3.x below and the [4.0.0 changes](CHANGELOG.md#400---2026-12-07). A deployment needs its own
-evidence for the exact board, address strap, reference clock, LC sensors,
-channel mapping, INTB/SD wiring, fault policy, calibration, cadence, and soak
-conditions; see Hardware evidence below.
+The latest release is **4.0.1**. The [changelog](CHANGELOG.md) covers the
+release and subsequent work on `main`, including the cached sample display
+fix in both diagnostic CLIs. For the package rename
+and API changes in 4.0.0, see [Migration from 3.x](#migration-from-3x).
+
+Check the [hardware evidence](#hardware-evidence) against your board,
+address strap, reference clock, sensors, wiring and operating conditions.
 
 ## Core contract
 
@@ -44,8 +41,9 @@ conditions; see Hardware evidence below.
   through `takeResult()`. The owner must drain results; starts fail explicitly
   when result capacity is reserved or full.
 - `cancelJob()` is idempotent and bus-silent. It discards partial acquisition
-  scratch, retains the previous complete batch, records possible write effects,
-  and permits a replacement job while the cancelled result awaits collection.
+  data, records possible write effects and leaves earlier queued results intact.
+  A replacement job needs a free slot and a different ID. `end()` discards
+  active work and all queued results.
 - Transport counters are non-authoritative diagnostics. Failures never latch
   the library offline or suppress a later owner request.
 - Instances are neither internally thread-safe nor ISR-safe. Serialize every
@@ -76,7 +74,7 @@ The repository root is also an ESP-IDF component for ESP-IDF 6.0 or newer
 component after its directory, so `REQUIRES LDC161x` resolves only when that
 directory is named `LDC161x`. The core compiles no ESP-IDF API; the version
 floor covers the maintained example and CI. The manifest declares no target
-restriction by design ([Native ESP-IDF integration](docs/IDF_PORT.md#source-boundary-checks)).
+restriction by design ([Native ESP-IDF integration](docs/IDF_PORT.md)).
 CI builds the native example for ESP32-S2, ESP32-S3 and ESP32-P4 with the
 ESP-IDF version pinned in the workflow; hardware evidence exists only for
 ESP32-S3.
@@ -197,6 +195,9 @@ LDC161x::Status st = device.bind(makeProfile(&bus));    // zero I2C
 if (st.ok()) {
   st = device.startInitialize(1001, nowMs + 2000);      // schedules only
 }
+if (!st.inProgress()) {
+  reportAdmissionFailure(st);
+}
 
 // On each owner-task service pass:
 if (device.jobProgress().active) {
@@ -307,17 +308,16 @@ A result is unread again at STATUS-after. This alone leaves the captured
 pair's validity unchanged. The bit cannot say whether the newer conversion
 preceded the LSB read or how many results were overwritten.
 
-Fresh under-range zero and over-range `0x0FFFFFFF` are classified even when
-the corresponding reporting routes are disabled; a stale zero is not reported
-as a range fault. Watchdog, amplitude, and zero-count faults are visible only
-through their enabled `ERROR_CONFIG` routes, and they are reported separately
-from transport success. `validChannels` means fresh with no decoded
-range/silicon error, not proof that every fault route was enabled;
-`NEWER_CONVERSION_PENDING` is orthogonal and can coexist. Zero-count can latch
-after STATUS-before and then be cleared by the matching DATAx_MSB read.
-`errorChannels` and per-channel quality retain every cause the driver can
-observe. Configuration trust is reported by `AppliedConfigState`; acquisition
-is rejected before I2C unless that state is `APPLIED_ACTIVE`.
+The driver infers under-range at zero and over-range at `0x0FFFFFFF` only
+for fresh conversions. A stale endpoint alone does not establish a fault.
+Explicit DATA flags and errors attributed to a channel by STATUS-before
+contribute to `errorChannels` and per-channel quality. Inspect STATUS-after
+separately for errors that appeared during readout.
+
+`validChannels` marks fresh samples with no decoded error. Disabled routes can
+hide faults. Zero-count can latch after STATUS-before and clear on the matching
+DATAx_MSB read. `NEWER_CONVERSION_PENDING` can coexist with a valid sample.
+Acquisition requires `APPLIED_ACTIVE` before any I2C transfer.
 
 LDC multi-channel conversion is sequential. Atomic batch publication means the
 software result is committed together; it does not mean channels were sampled
@@ -428,7 +428,8 @@ parity of the checked fields.
 `last` and `last <channel>` keep the frequency and bounds verdict from the
 most recent complete acquisition across profile changes. `result` shows the
 latest job and includes a batch only when that job produced one. These
-[cached displays](docs/VALIDATION_STATUS.md#cached-sample-display) use no I2C.
+cached displays use no I2C. See the cached sample display tests in
+[validation status](docs/VALIDATION_STATUS.md).
 
 Commands cover lifecycle/jobs, complete desired configuration, acquisition and
 cached batches, STATUS/INTB/SD visibility, every persistent configuration
@@ -436,15 +437,16 @@ register, owner bus/speed and transport-counter diagnostics, pure
 timing/frequency/current/decoder helpers, and bounded protocol-qualified
 discovery, verify, self-test, watch, acquisition/mixed/identity/reset/bus-speed
 stress, sample-rate, and soak sessions.
-`cfg` prints every global field, every physical-channel register value and
-sensor bound, error routing, desired/applied revision, INTB availability, and
-configuration-fault provenance.
+`cfg` shows the desired and staged profiles, the desired revision, applied
+state and INTB availability. Use `drv` for configuration-fault details.
 
-Configuration editing is deliberately staged. Field commands copy and modify a
-fixed candidate with zero I2C; `profile validate` checks the whole candidate and
-`profile commit confirm` updates desired state only. The application must then
-run the cooperative `apply` job. Address and variant remain physical binding
-facts and require `end()` plus a rebuilt/rebound transport profile.
+Field commands edit a staged profile without I2C. Run `profile validate`,
+then `sleep` before `profile commit confirm`. A `COMMITTED` result updates
+the desired profile and marks applied state `DIRTY`. An `UNCHANGED` result
+leaves both intact. After committing edits, run `apply` to replay
+the profile in sleep, `verify` for masked register readback and `wake` to
+resume conversion. Address and variant changes require `end()`, a rebuilt
+transport profile and a new binding.
 
 Discovery, multi-register diagnostics, self-test, and stress functions are
 finite CLI-owned state machines. Each owner service pass performs at most one
@@ -455,9 +457,11 @@ These tools aid bring-up; protocol stress on a no-sensor board is not evidence
 of sensor accuracy, production cadence, coil suitability, or physical INTB/SD
 behavior.
 
+<a name="migration-from-3x"></a>
+
 ## Migration from 3.x
 
-Version 4.0.0 is a breaking release. There are no deprecated aliases.
+Version 4.0.0 is a breaking release. The renamed APIs below have no deprecated aliases.
 
 | 3.x | 4.0.0 |
 | --- | --- |
@@ -501,6 +505,8 @@ doxygen Doxyfile
 
 Open `docs/doxygen/html/index.html` after generation. The output directory is
 ignored; edit the source Markdown or public headers, never generated HTML.
+
+<a name="hardware-evidence"></a>
 
 ## Hardware evidence
 

@@ -1,5 +1,5 @@
 /// @file test_basic.cpp
-/// @brief Native production-contract and fault-injection tests for the v3 driver.
+/// @brief Native production-contract and fault-injection tests for the driver.
 
 #include <unity.h>
 
@@ -2940,7 +2940,7 @@ void test_single_transfer_boundaries_confirmed_nack_and_lifecycle_cleanup() {
 
   fake.acceptedAddress = 0x2AU;
   fake.clearIo();
-  // Transfers 1-2 drain DATA0/DATA1; transfer 3 is the waking CONFIG write.
+  // Fail the final CONFIG write after draining both DATA pairs.
   fake.failOnTransfer(wakeTransfers(DeviceVariant::LDC1612), FORCED_WRITE,
                       true);
   assertCode(FORCED_WRITE.code, runWake(driver));

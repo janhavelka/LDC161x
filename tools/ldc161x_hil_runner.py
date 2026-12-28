@@ -225,10 +225,8 @@ ARDUINO_DEFAULT_COMMANDS = list(CONTRACT_SENSOR_COMMANDS)
 ARDUINO_NO_SENSOR_COMMANDS = list(CONTRACT_NO_SENSOR_COMMANDS)
 IDF_DEFAULT_COMMANDS = list(CONTRACT_SENSOR_COMMANDS)
 
-# A bounded no-sensor soak exercises target identity, chip identity, a
-# destructive STATUS observation, two bounded CONFIG writes, and cached
-# driver state. Each cycle ends awake even when the requested duration expires
-# while the cycle is running.
+# Each complete cycle checks identity and STATUS, exercises sleep/wake,
+# recovers the bus, then reinitializes and wakes the device again.
 NO_SENSOR_SOAK_COMMANDS = [
     "version",
     "probe",
@@ -389,11 +387,6 @@ COMMAND_EVIDENCE_PATTERNS = {
         re.compile(r"\bmanufacturer_id=0x5449\b", re.IGNORECASE),
         re.compile(r"\bdevice_id=0x3055\b", re.IGNORECASE),
         re.compile(r"\bmatch=YES\b", re.IGNORECASE),
-        re.compile(r"\bcode=0\b", re.IGNORECASE),
-    ),
-    "id": (
-        re.compile(r"\bMANUFACTURER_ID=0x5449\b", re.IGNORECASE),
-        re.compile(r"\bDEVICE_ID=0x3055\b", re.IGNORECASE),
         re.compile(r"\bcode=0\b", re.IGNORECASE),
     ),
     "selftest": (
@@ -732,7 +725,7 @@ SENSOR_CONDITION_PATTERNS = [
     )
 ]
 NO_SENSOR_CONDITION_COMMANDS = (
-    "status", "status_raw", "ready", "drdy", "acquire", "read", "stress",
+    "status", "status_raw", "ready", "read", "stress",
     "stress_mix", "soak",
 )
 OK_PATTERNS = [
@@ -755,8 +748,6 @@ PROMPT_BOUNDARY_PATTERN = re.compile(
 )
 # A prompt line is short; checking the end of the response is enough.
 PROMPT_SEARCH_TAIL_CHARS = 512
-SAMPLE_LINE_PATTERN = re.compile(r"\bSample\s+\d+\s*/\s*\d+\b", re.IGNORECASE)
-SAMPLE_FAIL_PATTERN = re.compile(r"\bSample\s+\d+\s*/\s*\d+\s+failed\b", re.IGNORECASE)
 STRESS_DETAIL_PATTERN = re.compile(
     r"Stress result:\s*requested=(\d+)\s+ok=(\d+)\s+fail=(\d+)"
     r"\s+elapsed_ms=(\d+)(?:\s+hz=(\d+(?:\.\d+)?))?",
@@ -2186,7 +2177,6 @@ def classify_command(
             return "FAIL", "invalid input unexpectedly admitted asynchronous work"
         return "PASS", "invalid input was rejected with its exact usage contract"
 
-    name = command_name(command)
     canonical = canonical_command_name(command)
     failure_scan_output = parsed_output
     if canonical == "discover":
@@ -2777,17 +2767,18 @@ def summarize_sample_rate(args: argparse.Namespace,
             reported_count != args.sample_rate_count
             or observed_count + failure_count != reported_count
         )
-        summary["status"] = (
-            "FAIL" if failure_count > 0 or status == "FAIL" or incomplete
-            else "PASS"
-        )
-        summary["reason"] = (
-            "sample-rate summary count mismatch" if incomplete
-            else (
-                "sample-rate command reported failures"
-                if failure_count > 0 else "sample-rate summary parsed"
+        if incomplete or failure_count > 0 or status == "FAIL":
+            summary["status"] = "FAIL"
+            summary["reason"] = (
+                "sample-rate summary count mismatch" if incomplete
+                else "sample-rate command reported failures"
             )
-        )
+        elif status == "PASS":
+            summary["status"] = "PASS"
+            summary["reason"] = "sample-rate summary parsed"
+        else:
+            summary["status"] = "UNKNOWN"
+            summary["reason"] = str(result.get("reason", "sample-rate command unconfirmed"))
         return summary
 
     if len(rate_matches) > 1:
@@ -2795,22 +2786,10 @@ def summarize_sample_rate(args: argparse.Namespace,
         summary["reason"] = "multiple sample-rate summaries were observed"
         return summary
 
-    observed_count = len(SAMPLE_LINE_PATTERN.findall(output))
-    failure_count = len(SAMPLE_FAIL_PATTERN.findall(output))
-    elapsed_s = float(summary["elapsed_s"])
-    summary["observed_count"] = observed_count
-    summary["failure_count"] = failure_count
-
     if status == "FAIL":
         summary["status"] = "FAIL"
         summary["reason"] = str(result.get("reason", "sample-rate command failed"))
         return summary
-    if observed_count == args.sample_rate_count and failure_count == 0 and elapsed_s > 0.0:
-        summary["status"] = "PASS"
-        summary["reason"] = "all requested samples were observed"
-        summary["effective_hz"] = observed_count / elapsed_s
-        return summary
-
     summary["status"] = "UNKNOWN"
     summary["reason"] = "sample-rate summary was incomplete"
     return summary
@@ -3039,7 +3018,6 @@ def run_serial_commands(
                 prompt_patterns,
                 capture_incomplete,
             )
-            name = command_name(command)
             scheduled = SCHEDULED_OPERATION_PATTERN.search(output)
             if (not timed_out and command_is_async(command) and scheduled is not None and
                     PROMPT_BOUNDARY_PATTERN.search(strip_ansi(output)) is None):
@@ -3449,10 +3427,7 @@ def add_optional_commands(args: argparse.Namespace, commands: List[str], skipped
     skipped.append(
         {
             "name": "active_job_cancellation",
-            "reason": (
-                "NOT_RUN: the unattended matrix proves idle cancel plus scheduled/terminal job correlation; "
-                "active cancellation requires an interactive timing fixture"
-            ),
+            "reason": "NOT_RUN: active cancellation requires an interactive timing fixture",
         }
     )
 
@@ -3481,8 +3456,6 @@ def overall_status(command_results: List[Dict[str, object]],
         return "NOT_RUN"
     if any(result["status"] == "FAIL" for result in command_results):
         return "FAIL"
-    if any(result["status"] in ("UNKNOWN", "REVIEW") for result in command_results):
-        return "UNKNOWN"
     if any(result["status"] != "PASS" for result in command_results):
         return "UNKNOWN"
     return "PASS"
@@ -4076,8 +4049,8 @@ def parser_self_test() -> Tuple[bool, List[str]]:
         failures.append("arduino default commands missing version")
     if "discover" not in default_commands("arduino"):
         failures.append("arduino default commands missing qualified discovery")
-    if "drdy" in default_commands("arduino", "no-sensor"):
-        failures.append("no-sensor commands must exclude DRDY")
+    if "ready" not in default_commands("arduino", "no-sensor"):
+        failures.append("no-sensor commands missing readiness check")
     if "read 0x01" not in default_commands("arduino", "no-sensor"):
         failures.append("no-sensor commands missing status-aware acquisition")
     if "job" not in default_commands("arduino", "no-sensor"):
@@ -4121,8 +4094,8 @@ def parser_self_test() -> Tuple[bool, List[str]]:
     if status != "FAIL":
         failures.append("probe without exact identity did not fail")
 
-    status, _ = classify_command("probe", "status: I2C_TIMEOUT code=7\n> ", False)
-    if status != "FAIL":
+    status, reason = classify_command("status", "status: I2C_TIMEOUT code=17\n> ", False)
+    if status != "FAIL" or not reason.startswith("matched failure pattern:"):
         failures.append("I2C_TIMEOUT output did not fail")
 
     status, _ = classify_command(
@@ -4146,8 +4119,8 @@ def parser_self_test() -> Tuple[bool, List[str]]:
     status, _ = classify_command(
         "init",
         "CLI scheduled: command=init session=0\n"
-        "status: INVALID_PARAM code=5\n"
-        "CLI result: command=init session=0 outcome=FAILED code=5\n> ",
+        "status: INVALID_PARAM code=3\n"
+        "CLI result: command=init session=0 outcome=FAILED code=3\n> ",
         False,
         expected_failure_patterns=compile_token_patterns(["INVALID_PARAM"]),
     )

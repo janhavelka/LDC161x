@@ -166,8 +166,7 @@ LDC161x::Config makeDefaultConfig(void* user) {
   cfg.highCurrentDriveEnabled = false;
   cfg.intbDisabled = board::INTB_PIN < 0;
 
-  // Initialization writes every physical channel register to a known value,
-  // even though this diagnostic profile converts only CH0.
+  // Replay writes every physical channel, including unselected channels.
   for (uint8_t channel = 0; channel < board::LDC_CHANNEL_COUNT; ++channel) {
     cfg.channel[channel].rcount = 0x04D6;
     cfg.channel[channel].settleCount = 0x000A;

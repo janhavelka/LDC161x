@@ -97,17 +97,9 @@ static constexpr size_t CONSOLE_TX_BUFFER_BYTES = 4096;
 inline void initSerial(uint32_t baud = 115200) {
 #if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE && \
     ARDUHAL_LOG_LEVEL < ARDUHAL_LOG_LEVEL_DEBUG
-  // While USB is enumerated but no application reads the port, HWCDC still
-  // reports the port as connected (arduino-esp32 3.3.x). When its TX buffer
-  // is full, each write then waits up to 20 x 100 ms before it is dropped,
-  // and one such write used the boot `init` job's whole 2000 ms deadline.
-  // With a buffer that holds the boot output, boot writes do not wait for a
-  // host. A host that opens the port later does not receive that output; it
-  // can read the boot init outcome with the `result` command.
-  // The write timeout keeps the core default, so a host that reads sees no
-  // new way to lose output. The size only applies before the first
-  // Serial.begin(); the core calls begin() earlier only to print its debug
-  // report (debug log level).
+  // Buffer boot output before Serial.begin(). A full HWCDC buffer could
+  // delay polling past the init deadline. The bench did not time each write.
+  // A late host can query the boot outcome with the result command.
   Serial.setTxBufferSize(CONSOLE_TX_BUFFER_BYTES);
 #endif
   Serial.begin(baud);

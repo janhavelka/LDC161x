@@ -126,8 +126,8 @@ to evaluate a count against a different profile.
 
 One `PromptAction` owns the terminal prompt. Immediate commands print one
 prompt on return; asynchronous work defers it until the exact operation ID,
-job kind, and command/session owner terminate. Unmatched terminal results are
-retained as diagnostics and never complete unrelated work.
+job kind, and command/session owner terminate. The CLI drains and logs unmatched
+results without updating its cache or completing unrelated work.
 
 The application owns bus handles, serialization, pins, per-transfer timeout,
 scheduling, recovery, and device-presence policy. The shared example transport
@@ -135,30 +135,41 @@ in `examples/esp32/I2cMasterTransport.*` owns native combined transfers, error
 mapping, bounded probe operations, transactional open/rollback, and explicit
 bus/device reconstruction. Reconstruction does not line-clear or address-probe
 the LDC and does not claim device recovery; complete identity reads and replay
-are the admission test. The diagnostic owns only one registered device handle;
-a production shared-bus owner must coordinate every handle.
+are the admission test. The example registers a primary device and
+can add a second handle for discovery at the alternate address. Recovery
+removes both when present and restores the primary device. A
+production shared-bus owner must coordinate every handle.
 Transport counters are diagnostic facts, not applied-configuration authority.
 
 ## Profile and safety model
 
 `bind` is zero-I2C. Initialization reads both identity registers and replays
 the complete explicit profile. Profile setters modify only a staged fixed-size
-`Config`; `profile validate` uses the same public validator as `bind`, and
-`profile commit confirm` atomically updates desired state only after validation.
-It never silently applies hardware changes: run `apply` explicitly. `addr` and
-`variant` report build-time binding facts because changing either requires an
-owner transport/device-handle rebuild and rebind.
+`Config`; `profile validate` uses the same public validator as `bind`.
+Put the device in `APPLIED_SLEEPING` before `profile commit confirm`.
+The commit validates and updates desired state without I2C. Run `apply`
+to replay the profile, `verify` for readback and `wake` before sampling.
+`addr` and `variant` report build-time settings. Changing either requires
+rebuilding the transport and binding the new profile.
 
-Commands that can mutate hardware, perform broad/raw destructive reads, reset
-the owner bus, or require special wiring use explicit `confirm` or fixture
-gates. Explicit semantic STATUS/readiness/acquisition commands instead retain
-their destructive-read evidence without a confirmation prompt. `discover`
+Follow `help` for the literal `confirm` token on commands such as `wreg`,
+destructive `reg` reads, `dump all`, `resetreapply` and `busrecover`.
+`init`, `apply`, `sleep`, `wake`, `status`, `ready` and `read` need no confirmation.
+Reading STATUS or DATA can consume evidence.
+
+After a raw write that may have reached the chip, check `drv`. Use `apply`
+for `DIRTY` with retained identity and `init` for `UNKNOWN`, including a
+possible `RESET_DEV` write. A confirmed address NACK leaves trust unchanged.
+`verify` checks register readback without restoring trust.
+
+`discover`
 (alias `scan`) checks `0x2A` then `0x2B` by combined reads. A match needs
 both identity registers. A failed candidate is recorded and the session
 can still succeed if the other matches. The transport detail alone cannot
 identify a NACK phase. After `busrecover confirm`, run a complete `init`
 to re-establish identity and configuration.
-Optional INTB and SD commands report `SKIP` when callbacks are not configured.
+On a bound device, `intb` returns `INVALID_CONFIG` if INTB is disabled or
+the observer is missing. SD commands report `SKIP` without GPIO callbacks.
 LDC1612 profiles reject channels 2 and 3 throughout settings, register helpers,
 and sessions.
 

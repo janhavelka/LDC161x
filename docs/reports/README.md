@@ -34,7 +34,7 @@ the settings. Arduino example runs used pioarduino 55.03.311, arduino-esp32
 
 The F2 gate and soak records identify library 4.0.0. Both `ef98803` and
 `02dfa88` have the same driver, public headers and executable example
-sources. Only comments in those sources changed since tag `v4.0.0`.
+sources. Only comments in those sources changed between `v4.0.0` and `02dfa88`.
 
 The F2 starting profile selects CH0/CH1 sequential, RCOUNT 6000, SETTLECOUNT
 150, dividers 1, drive code 20 and bounds of 1.5–5.5 MHz. The native

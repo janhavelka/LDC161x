@@ -104,7 +104,7 @@ def samplerate_output(count: int = 2, channel: int = 0) -> str:
 
 def status_output() -> str:
     return (
-        "STATUS=0x2840 observed=1 raw=0x2840 drdy=1 unread=0x01 "
+        "STATUS=0x2048 observed=1 raw=0x2048 drdy=1 unread=0x01 "
         "err_ch=0 ur=1 or=0 wd=0 ah=0 al=0 zc=0\n"
         "  Status: OK (code=0, detail=0)\n  Message: OK\n> "
     )
@@ -117,7 +117,7 @@ def drv_output() -> str:
         "drv bound=1 applied=APPLIED_ACTIVE revision=1 active=0 "
         "result_available=0 attempts=10 success=10 failures=0 last_code=0\n"
         "transport attempts=10 success=10 failures=0\n"
-        "config_fault valid=0 job=NONE phase=NONE register=0x00 channel=255 "
+        "config_fault valid=0 job=NONE phase=NONE register=0xFF channel=255 "
         "effects=0x00 effects_names=NONE\n> "
     )
 
@@ -167,7 +167,7 @@ def dump_output(scope: str, count: int, session: int) -> str:
 
 def base_golden_outputs() -> dict[str, str]:
     status_clean = (
-        "STATUS=0x0040 observed=1 raw=0x0040 drdy=1 unread=0x00 err_ch=0 "
+        "STATUS=0x0040 observed=1 raw=0x0040 drdy=1 unread=0x00 err_ch=255 "
         "ur=0 or=0 wd=0 ah=0 al=0 zc=0\n"
         "  Status: OK (code=0, detail=0)\n> "
     )
@@ -424,11 +424,11 @@ class CliManifestTests(unittest.TestCase):
             "?": "help", "ver": "version", "acquire": "read",
             "progress": "job", "drdy": "ready", "settings": "cfg",
             "rreg": "reg", "health": "drv", "i2c": "bus",
-            "i2cfreq": "busfreq", "scan": "discover",
+            "i2cfreq": "busfreq", "scan": "discover", "stop": "cancel", "id": "probe",
         }
         self.assertEqual(
             expected,
-            {alias: contract.COMMAND_BY_NAME[alias].canonical for alias in expected},
+            {alias: spec.canonical for spec in contract.COMMAND_SPECS for alias in spec.aliases},
         )
         self.assertEqual(("begin", "sync", "readall", "initidrive"), contract.STALE_COMMANDS)
 
@@ -888,10 +888,10 @@ class ClassifierTests(unittest.TestCase):
         self.assertEqual(
             "PASS", runner.classify_command("status", output, False, fixture="no-sensor")[0]
         )
-        broken = output + "I2C_TIMEOUT code=7\n"
-        self.assertEqual(
-            "FAIL", runner.classify_command("status", broken, False, fixture="no-sensor")[0]
-        )
+        broken = output.replace("> ", "I2C_TIMEOUT code=17\n> ")
+        status, reason = runner.classify_command("status", broken, False, fixture="no-sensor")
+        self.assertEqual("FAIL", status)
+        self.assertTrue(reason.startswith("matched failure pattern:"), reason)
 
     def test_ansi_status_and_no_sensor_quality_counters_are_parsed(self) -> None:
         colored_status = status_output().replace(
@@ -1005,7 +1005,7 @@ class ClassifierTests(unittest.TestCase):
             ),
             "samplerate 0 2": samplerate_output(),
             "profile commit confirm": (
-                "profile_commit=COMMITTED config_revision=2 applied=APPLIED_SLEEPING "
+                "profile_commit=COMMITTED config_revision=2 applied=DIRTY "
                 "i2c_attempts=0\n  Status: OK (code=0, detail=0)\n> "
             ),
         }
@@ -1487,6 +1487,19 @@ class MatrixAndSummaryTests(unittest.TestCase):
         }])
         self.assertEqual("FAIL", mismatched_sample["status"])
 
+    def test_sample_rate_summary_requires_confirmed_output(self) -> None:
+        args = runner.parse_args(["--sample-rate-count", "2"])
+        for status, output in (
+            ("UNKNOWN", samplerate_output()),
+            ("UNKNOWN", "Sample 1/2\nSample 2/2\n"),
+            ("PASS", "Sample 1/2\nSample 2/2\n"),
+        ):
+            summary = runner.summarize_sample_rate(args, [{
+                "command": "samplerate 0 2", "status": status,
+                "elapsed_s": 1.0, "output": output,
+            }])
+            self.assertEqual("UNKNOWN", summary["status"])
+
     def test_explicit_optional_gate_failures_affect_overall_status(self) -> None:
         self.assertEqual(
             "FAIL", runner.combine_requested_gate_status("PASS", "FAIL", True)
@@ -1729,7 +1742,7 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
                 outputs = {
                     "version": version_output(),
                     "cfg": (
-                        "CLI result: command=cfg outcome=FAILED code=18 "
+                        "CLI result: command=cfg outcome=FAILED code=14 "
                         "detail=259 msg=I2C invalid state\n> "
                     ),
                     "drv": drv_output(),
@@ -1764,8 +1777,8 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
                 type(self).writes.append(command)
                 outputs = {
                     "init": async_output(
-                        "init", 1, "expected-nack I2C_NACK_ADDR code=5\n"
-                    ).replace("outcome=SUCCESS code=0", "outcome=FAILED code=5"),
+                        "init", 1, "expected-nack I2C_NACK_ADDR code=15\n"
+                    ).replace("outcome=SUCCESS code=0", "outcome=FAILED code=15"),
                     "cfg": cfg_output(),
                 }
                 self.buffer.extend(outputs[command].encode())
@@ -1782,7 +1795,7 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
 
         malformed, _ = runner.classify_command(
             "version",
-            "expected-nack I2C_NACK_ADDR code=5\n> ",
+            "expected-nack I2C_NACK_ADDR code=15\n> ",
             False,
             expected_failure_patterns=runner.compile_token_patterns(["expected-nack"]),
         )
@@ -1797,8 +1810,8 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
                 type(self).writes.append(command)
                 canonical = runner.canonical_command_name(command)
                 failed = async_output(
-                    canonical, 1, "detail=259 I2C_BUS code=18\n"
-                ).replace("outcome=SUCCESS code=0", "outcome=FAILED code=18")
+                    canonical, 1, "detail=259 I2C_ERROR code=14\n"
+                ).replace("outcome=SUCCESS code=0", "outcome=FAILED code=14")
                 self.buffer.extend(failed.encode())
                 return len(payload)
 
@@ -1881,7 +1894,6 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
                                 "busrecover confirm": sync_output("busrecover"),
                                 "state": recovery_state_output(),
                                 "init": async_output("init", 50),
-                                "drv": drv_output(),
                             }
                             output = outputs[command]
                         self.buffer.extend(output.encode())
@@ -1922,7 +1934,6 @@ class SerialExecutionAndDurabilityTests(unittest.TestCase):
                     "cfg": cfg_output(),
                     "probe": probe_output(),
                     "drv": drv_output(),
-                    "probe": probe_output(),
                 }
                 self.buffer.extend(outputs[command].encode())
                 return len(payload)

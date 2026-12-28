@@ -8,12 +8,11 @@
    presence and expected silicon.
 4. Keep the device in sleep while programming channel timing, dividers,
    `ERROR_CONFIG`, `MUX_CONFIG`, and `DRIVE_CURRENTx`.
-5. Clear sleep by writing `CONFIG.SLEEP_MODE_EN = 0` after configuration. If
-   the device converted before this sleep, `UNREADCONVx` can still be set
-   (bench; see `06_modes_interrupts_status_and_faults.md`). Read each
-   `DATAx_MSB`/`DATAx_LSB` pair while still asleep so that step 6 does not
-   take the sleep-cleared zeros for new results. The driver's `startWake()`
-   job does this.
+5. While still asleep, read each physical channel's `DATAx_MSB` and then
+   `DATAx_LSB`. A previous conversion can leave `UNREADCONVx` set across
+   sleep even when DATA has cleared. After draining the pairs, write
+   `CONFIG.SLEEP_MODE_EN = 0`. The driver's `startWake()` job follows this
+   sequence. See the [wake measurements](../../reports/README.md#wake-sequences).
 6. Read `STATUS` and `DATAx_MSB`/`DATAx_LSB` according to the selected mode and
    interrupt policy.
 

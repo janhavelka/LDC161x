@@ -54,7 +54,7 @@ Assemble raw data as:
 raw28 = ((DATAx_MSB & 0x0FFF) << 16) | DATAx_LSB
 ```
 
-A raw value of `0x0000000` indicates under-range; `0x0FFFFFFF` indicates
+For a fresh conversion, `0x0000000` indicates under-range; `0x0FFFFFFF` indicates
 over-range. Source: datasheet, p. 38.
 
 ## I2C Waveform Caveat

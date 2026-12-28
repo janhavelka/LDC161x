@@ -212,7 +212,7 @@ LDC161x::Config makeDefaultConfig(void* user) {
   config.highCurrentDriveEnabled = false;
   config.intbDisabled = INTB_PIN == GPIO_NUM_NC;
 
-  // Initialization replays every physical channel, not only selected CH0.
+  // Replay writes every physical channel, including unselected channels.
   for (uint8_t channel = 0; channel < LDC_CHANNEL_COUNT; ++channel) {
     config.channel[channel].rcount = 0x04D6;
     config.channel[channel].settleCount = 0x000A;
@@ -274,13 +274,11 @@ void emitPrompt(ldc161x_idf_cli::PromptAction action) {
   if (action == ldc161x_idf_cli::PromptAction::PRINT) printPromptNow();
 }
 
-int readConsoleChar(uint32_t timeoutMs) {
+int readConsoleChar() {
   fd_set readSet;
   FD_ZERO(&readSet);
   FD_SET(STDIN_FILENO, &readSet);
   timeval timeout{};
-  timeout.tv_sec = static_cast<time_t>(timeoutMs / 1000U);
-  timeout.tv_usec = static_cast<suseconds_t>((timeoutMs % 1000U) * 1000U);
   const int ready = select(STDIN_FILENO + 1, &readSet, nullptr, nullptr, &timeout);
   if (ready <= 0 || !FD_ISSET(STDIN_FILENO, &readSet)) return -1;
   uint8_t character = 0;
@@ -299,7 +297,7 @@ bool readCliInputPass() {
   static bool overflow = false;
   uint8_t consumed = 0;
   while (consumed < INPUT_CHARACTERS_PER_PASS) {
-    const int value = readConsoleChar(0);
+    const int value = readConsoleChar();
     if (value < 0) return false;
     ++consumed;
     const char character = static_cast<char>(value);

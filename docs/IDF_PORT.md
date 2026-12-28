@@ -6,20 +6,16 @@ application owner task, fixed C input/output buffers, `esp_timer`, FreeRTOS task
 APIs, and native GPIO configuration. It contains no Arduino compatibility
 facade, `String`, `Serial`, `Wire`, or `TwoWire`.
 
-The example demonstrates the cooperative owner boundary:
+The example binds the driver without I2C and schedules initialization and
+acquisition with an operation ID and absolute 64-bit deadline. It shares the
+Arduino diagnostic's command and result contract. The owner drains each
+terminal result from the fixed FIFO once.
 
-- `Config` retains only non-owning I2C callbacks and optional bus-silent INTB
-  observation;
-- `bind()` validates the explicit address, variant, clock, channel, electrical,
-  error, and timing profile with zero I2C;
-- initialization and acquisition are scheduled with an operation ID and
-  absolute 64-bit deadline;
-- the fixed-memory local CLI exposes the same table-driven command, help,
-  safety, result, and diagnostic-session contract as the Arduino example;
-- the console owner drains only a fixed byte budget and calls `poll(now, 1)`,
-  so input cannot starve jobs and one pass performs at most one physical driver
-  callback; and
-- terminal results are removed from the fixed FIFO exactly once.
+Each console pass reads a bounded number of bytes. Handling a complete
+command or input overflow defers job service for that pass. Wait for the
+terminal prompt before sending more commands so polling can progress.
+A service pass uses at most one physical transfer via `poll(now, 1)` or
+a direct diagnostic operation.
 
 The application owns bus creation/destruction, lock policy, callback timeout,
 task scheduling, deadline, retry/backoff, device presence, health, SD/reset
@@ -48,7 +44,7 @@ This section is the procedure for driving the chip with the ESP-IDF
 new-master driver (`driver/i2c_master.h`). The Arduino diagnostic uses the same
 driver and the same shared transport, `examples/esp32/I2cMasterTransport.cpp`,
 so everything here applies to both examples. Datasheet references are to TI
-SNOSCY9A ([local copy](reference/LDC1614_datasheet.pdf)).
+SNOSCY9A (repository copy in `docs/reference/LDC1614_datasheet.pdf`).
 
 ### What the chip requires on the bus
 
@@ -103,7 +99,7 @@ SNOSCY9A ([local copy](reference/LDC1614_datasheet.pdf)).
 
 ### ESP32-S3 timing at 400 kHz
 
-The example [transport](../examples/esp32/I2cMasterTransport.cpp#L34-L69)
+The example [transport](https://github.com/janhavelka/LDC161x/blob/main/examples/esp32/I2cMasterTransport.cpp)
 wraps `_i2c_hal_set_bus_timing()`. It calls the SDK first. On ESP32-S3 it
 then increases the programmed counts where needed to target at least
 500 ns SDA hold and 1.35 µs SCL low. It subtracts extra low cycles from
@@ -150,6 +146,11 @@ idf.py -B build/idf-s3 -D IDF_TARGET=esp32s3 -D SDKCONFIG=build/idf-s3/sdkconfig
 idf.py -B build/idf-s2 -D IDF_TARGET=esp32s2 -D SDKCONFIG=build/idf-s2/sdkconfig build
 ```
 
+CMake records firmware Git revision and working-tree status at configure
+time. After changing either, use a fresh build directory or run `reconfigure`
+with the same target, build directory and `sdkconfig` options before building
+the image for HIL.
+
 CI builds ESP32-S2, ESP32-S3 and ESP32-P4 with the ESP-IDF version pinned
 in `.github/workflows/ci.yml` (6.0.2). On 2026-12-10 the default profile
 also built locally for ESP32, ESP32-C3 and ESP32-C6 with ESP-IDF 6.0.2,
@@ -168,20 +169,20 @@ bench profile.
 2. Run `version` and check `firmware_git`, `firmware_status=clean`, `target`,
    `idf_version` and `frequency_hz`. Run `bus` and expect `sda_level=1
    scl_level=1` with the bus idle.
-3. Run `probe`, `init`, `verify` (check masked readback), `wake`, `read`
-   and `samplerate <channel> 10`. Every command must end with
-   `outcome=SUCCESS`.
+3. Run `probe`, `init`, `verify` (masked readback) and `wake`. With a
+   configured sensor, also run `read` and `samplerate <channel> 10`.
+   Check each terminal result for `outcome=SUCCESS`.
 4. Run `xfer stats` and require `failures=0`.
-5. Run the HIL runner on clean firmware. The [HIL guide](HIL_VALIDATION.md)
-   defines acceptance. Example for the native example on a two-channel
-   ESP32-S3 fixture (use `--profile arduino` without `--expected-idf-version`
-   for the Arduino example):
+5. From the repository root, run the [HIL procedure](HIL_VALIDATION.md)
+   on clean firmware. The command below targets a two-channel ESP32-S3
+   sensor fixture. For Arduino use `--profile arduino` and omit
+   `--expected-idf-version`.
 
 ```sh
 python tools/ldc161x_hil_runner.py --profile idf --port COMx \
   --channel-count 2 --expected-target esp32s3 --expected-idf-version v6.0.2 \
   --expected-firmware-commit SHA --operator NAME --board BOARD \
-  --serial-dtr off --serial-rts off --include-mode-matrix \
+  --serial-dtr off --serial-rts off --command-timeout-s 60 --include-mode-matrix \
   --include-stress --include-reset-stress --include-busfreq-stress \
   --require-run --json-out hil.json --raw-transcript-out hil.serial.txt
 ```
@@ -214,7 +215,12 @@ The checker parses the ESP-IDF `SRCS` list, scans compiled sources and local
 headers, and compares the local command table against the host-only CLI
 manifest and Arduino implementation. The IDF build never compiles the Arduino
 or common CLI source. The checker does not replace an `idf.py` build.
-Maintained CI builds ESP32-S2, ESP32-S3 and ESP32-P4 with the pinned IDF
+Maintained CMake records firmware Git revision and working-tree status at configure
+time. After changing either, use a fresh build directory or run `reconfigure`
+with the same target, build directory and `sdkconfig` options before building
+the image for HIL.
+
+CI builds ESP32-S2, ESP32-S3 and ESP32-P4 with the pinned IDF
 version recorded in the workflow, and `idf_component.yml` declares the
 matching `idf: ">=6.0.0"` component floor. The ESP-IDF component is target-independent by decision (2026-12-10): it
 is meant for ESP32-S2, ESP32-S3, ESP32-P4, ESP32-S31 and the other ESP-IDF

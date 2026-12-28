@@ -27,7 +27,7 @@ read.
 | Signal | Integration rule |
 | --- | --- |
 | VDD | Supply 2.7 V to 3.6 V and verify tolerance, startup, ripple, and brownout behavior on the target. |
-| SCL/SDA | Use 10–400 kHz and external pull-ups sized for the capacitance and voltage domain. Verify repeated START, SDA hold and the 1.3 µs minimum SCL low time at the device. The application owns setup, locking, timeouts and recovery. See the [ESP32-S3 timing results](IDF_PORT.md#esp32-s3-timing-at-400-khz) for the example settings and their limits. |
+| SCL/SDA | Use 10–400 kHz and external pull-ups sized for the capacitance and voltage domain. Verify repeated START, SDA hold and the 1.3 µs minimum SCL low time at the device. The application owns setup, locking, timeouts and recovery. See the [ESP32-S3 timing results](IDF_PORT.md) for the example settings and their limits. |
 | ADDR | Low selects `0x2A`; high selects `0x2B`. Do not let it float. |
 | SD | Low is normal operation and high is shutdown. Do not let it float. The application owns this pin and must invalidate the driver's applied-state belief after device power loss or reset. |
 | CLKIN | Tie to ground for the internal oscillator. An external clock must stay within 2-40 MHz including tolerance, with 40-60% duty cycle. |
@@ -71,11 +71,8 @@ Qualify MCU reset while the LDC remains energized. See the
 [unresolved F1 failures](VALIDATION_STATUS.md)
 and [F2 workload resets](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#mcu-resets). Neither fixture had a capture of
 the bus and rails across reset. Test the
-[owner policy](I2C_INTEGRATION.md#applied-state-and-recovery) with the
+[owner policy](I2C_INTEGRATION.md) with the
 actual wiring and firmware.
-
-One design to qualify holds SD asserted until bus pins and owner state are
-ready, then waits at least 2 ms after release before full initialization.
 
 ## Sensor and timing checklist
 
@@ -118,7 +115,8 @@ ready, then waits at least 2 ms after release before full initialization.
 ## Firmware ownership and side effects
 
 - The driver is framework-neutral and retains non-owning transport callbacks.
-  It owns no bus, task, queue, lock, retry, backoff, GPIO, or recovery policy.
+  It stores up to two terminal results. The application owns the bus, task,
+  request queue, locking, retries, backoff, GPIO and recovery policy.
 - Serialize all calls to one instance. Public APIs are not internally
   thread-safe and are not ISR-safe. An interrupt may notify the owner, but the
   owner task must call the driver.
@@ -135,12 +133,12 @@ ready, then waits at least 2 ms after release before full initialization.
   `DATAx_MSB`/`DATAx_LSB` pair together, do not pre-read STATUS before an
   acquisition, and treat sleep as a destructive acquisition boundary. The
   driver's acquisition and `startWake()` jobs follow these rules; the
-  [owner integration contract](I2C_INTEGRATION.md#data-status-and-intb-effects)
+  [owner integration contract](I2C_INTEGRATION.md)
   gives the details.
 - A failed or cancelled write sequence can leave hardware partially changed or
   indeterminate. Inspect the terminal operation result and configuration fault;
   do not publish cached configuration as verified hardware state.
-- Raw register writes are advanced diagnostics and invalidate applied trust.
+- Raw writes that may have reached the chip invalidate applied trust.
   Readback does not promote the core's applied state. Complete a full apply
   when identity remains known, or initialize after reset/unknown state, before
   normal acquisition. DATA/STATUS reads consume evidence but do not themselves

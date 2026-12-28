@@ -328,7 +328,8 @@ void test_cli_staging_is_bus_silent_transactional_and_commit_is_explicit() {
   fixture.clearOutput();
   cli.processCommand("profile commit confirm");
   TEST_ASSERT_TRUE(contains(fixture, "profile_commit=COMMITTED"));
-  TEST_ASSERT_TRUE(contains(fixture, "Run 'apply'"));
+  TEST_ASSERT_TRUE(contains(
+      fixture, "Run 'apply' to replay the profile, then 'verify' for readback."));
 }
 
 void test_cli_async_prompt_correlation_and_one_transfer_service_budget() {
@@ -871,6 +872,7 @@ void test_cli_dump_verify_selftest_sampling_stress_soak_and_failures() {
   cli.processCommand("samplerate 0 1");
   serviceToIdle(cli, fixture);
   TEST_ASSERT_TRUE(contains(fixture, "SampleRate result: requested=1 ok=1 fail=0"));
+  TEST_ASSERT_TRUE(contains(fixture, "ready_status_raw=0x0048"));
 
   fixture.clearOutput();
   fixture.fake.clearIo();
@@ -1413,7 +1415,7 @@ void test_cli_nonacquisition_stress_preserves_last_batch_without_false_failure()
   TEST_ASSERT_TRUE(contains(
       fixture,
       "BusFrequencyStress result: requested=1 completed=1 ok=1 fail=0 "));
-  TEST_ASSERT_TRUE(contains(fixture, "restored_hz=400000 restore_code=0"));
+  TEST_ASSERT_TRUE(contains(fixture, "active_hz=400000 restored_hz=400000 restore_code=0"));
   TEST_ASSERT_FALSE(contains(fixture, "first_failure "));
 
   fixture.clearOutput();

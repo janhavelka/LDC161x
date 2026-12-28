@@ -7,12 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
 - Corrected the recovery example to recognize `IN_PROGRESS` on admission.
   Clarified when queued results block recovery, what a pending conversion
   establishes and what the LDC1612 wake comparison measured.
-- Fixed [cached sample display](docs/VALIDATION_STATUS.md#cached-sample-display)
+- Fixed [cached sample display](docs/VALIDATION_STATUS.md)
   in both example CLIs. `last`, `last <channel>` and `result` preserve each
   acquisition's frequency and bounds verdict across profile changes.
+- Corrected both CLI prompts and the integration guides to distinguish
+  profile replay (`apply`) from masked register readback (`verify`).
+- Removed a legacy HIL fallback that could mark incomplete sample-rate
+  output as passing. A pass requires a successful command and matching summary.
+
+### Changed
+
+- Simplified driver job tracking and reduced the session state in both
+  diagnostic CLIs. Rebuild consumers with the updated class definitions.
+- Updated the hardware and HIL guides to describe readiness checks, recovery,
+  fixture requirements and the limits of the recorded evidence.
 - Reconciled the 20 dated records in the [bench evidence](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
   The register groups tests by topic and retains original report links,
   archive details and the limits of each claim.

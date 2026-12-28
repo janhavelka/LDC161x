@@ -69,15 +69,14 @@ Channel nextChannel(ChannelMask mask, Channel after) {
   return Channel::NONE;
 }
 
-Channel advanceAcquireChannel(JobProgress& progress, Channel after) {
-  const Channel next = nextChannel(progress.requestedChannels, after);
+void advanceAcquireChannel(JobProgress& progress) {
+  const Channel next = nextChannel(progress.requestedChannels, progress.channel);
   progress.phase = next == Channel::NONE ? JobPhase::READ_STATUS_AFTER
                                          : JobPhase::READ_DATA_MSB;
   progress.registerAddress = next == Channel::NONE
                                  ? cmd::REG_STATUS
                                  : cmd::regDataMsb(channelIndex(next));
   progress.channel = next;
-  return next;
 }
 
 ChannelMask sequenceMask(RRSequence sequence) {
@@ -357,14 +356,6 @@ void referenceClockBoundsHz(const Config& config, uint64_t& minHz,
       clock * (PPM_SCALE + config.referenceClock.tolerancePpm), PPM_SCALE);
 }
 
-TerminalOutcome outcomeForFailure(const Status& status) {
-  (void)status;
-  // Only expiry of the immutable whole-operation deadline is classified as
-  // TIMED_OUT. A callback-level timeout is a terminal transport failure and,
-  // for writes, may also carry INDETERMINATE_WRITE provenance.
-  return TerminalOutcome::FAILED;
-}
-
 }  // namespace
 
 Status LDC161x::bind(const Config& config) {
@@ -542,7 +533,6 @@ Status LDC161x::_startJob(JobKind kind, ChannelMask channels,
   _progress.maximumTransfers = maximumTransfers;
   _progress.requestedChannels = channels;
   _progress.configRevision = _configRevision;
-  _jobChannel = Channel::NONE;
   switch (kind) {
     case JobKind::INITIALIZE:
       _progress.phase = JobPhase::VERIFY_MANUFACTURER;
@@ -576,6 +566,7 @@ Status LDC161x::poll(uint64_t nowMs, uint8_t maxTransfers) {
   if (!_progress.active) {
     return Status::Ok();
   }
+  // Only the operation deadline produces TIMED_OUT. Callback timeouts are FAILED.
   if (dueOrPast(nowMs, _progress.deadlineMs)) {
     const Status timeout =
         Status::Error(Err::TIMEOUT, "Operation deadline expired");
@@ -682,7 +673,8 @@ Status LDC161x::_pollInitializeOrApply(uint64_t nowMs,
   }
 
   while (_progress.active && remainingTransfers > 0U) {
-    if (resetFirst && _jobStep == 0U) {
+    const uint8_t stepIndex = _progress.completedTransfers;
+    if (resetFirst && stepIndex == 0U) {
       _progress.phase = JobPhase::SOFTWARE_RESET;
       _progress.registerAddress = cmd::REG_RESET_DEV;
       _progress.channel = Channel::NONE;
@@ -701,14 +693,13 @@ Status LDC161x::_pollInitializeOrApply(uint64_t nowMs,
                              cmd::REG_RESET_DEV, Channel::NONE,
                              _progress.effects);
         }
-        return _finishJob(outcomeForFailure(status), status, nowMs);
+        return _finishJob(TerminalOutcome::FAILED, status, nowMs);
       }
       _progress.effects |= effectFlag(EffectFlag::PARTIAL_WRITE);
       _lastWritePhase = JobPhase::SOFTWARE_RESET;
       _lastWriteRegister = cmd::REG_RESET_DEV;
       _lastWriteChannel = Channel::NONE;
       _appliedState = AppliedConfigState::UNKNOWN;
-      ++_jobStep;
       _progress.phase = JobPhase::VERIFY_MANUFACTURER;
       _progress.registerAddress = cmd::REG_MANUFACTURER_ID;
       continue;
@@ -727,11 +718,11 @@ Status LDC161x::_pollInitializeOrApply(uint64_t nowMs,
          JobPhase::VERIFY_DEVICE, "Wrong DEVICE_ID"},
     };
     const bool identityStep =
-        applyOffset != 0U && _jobStep >= applyOffset - 2U &&
-        _jobStep < applyOffset;
+        applyOffset != 0U && stepIndex >= applyOffset - 2U &&
+        stepIndex < applyOffset;
     if (identityStep) {
       const uint8_t identityIndex =
-          static_cast<uint8_t>(_jobStep - (applyOffset - 2U));
+          static_cast<uint8_t>(stepIndex - (applyOffset - 2U));
       const IdentityStep& step = IDENTITY_STEPS[identityIndex];
       _progress.phase = step.phase;
       _progress.registerAddress = step.reg;
@@ -744,7 +735,7 @@ Status LDC161x::_pollInitializeOrApply(uint64_t nowMs,
         _appliedState = AppliedConfigState::UNKNOWN;
         _recordConfigFault(status, step.phase, step.reg, Channel::NONE,
                            _progress.effects);
-        return _finishJob(outcomeForFailure(status), status, nowMs);
+        return _finishJob(TerminalOutcome::FAILED, status, nowMs);
       }
       if (value != step.expected) {
         status = Status::Error(Err::DEVICE_NOT_FOUND, step.mismatch, value);
@@ -757,7 +748,6 @@ Status LDC161x::_pollInitializeOrApply(uint64_t nowMs,
           _appliedState == AppliedConfigState::UNKNOWN) {
         _appliedState = AppliedConfigState::DIRTY;
       }
-      ++_jobStep;
       const bool moreIdentity = identityIndex + 1U < 2U;
       _progress.phase = moreIdentity ? JobPhase::VERIFY_DEVICE
                                      : JobPhase::FORCE_SLEEP;
@@ -766,7 +756,7 @@ Status LDC161x::_pollInitializeOrApply(uint64_t nowMs,
       continue;
     }
 
-    const uint8_t applyStep = static_cast<uint8_t>(_jobStep - applyOffset);
+    const uint8_t applyStep = static_cast<uint8_t>(stepIndex - applyOffset);
     const ConfigWrite write =
         configWriteAt(_config, _configuredChannelCount(), applyStep);
     if (!write.valid) {
@@ -791,14 +781,13 @@ Status LDC161x::_pollInitializeOrApply(uint64_t nowMs,
         _recordConfigFault(status, write.phase, write.reg, write.channel,
                            _progress.effects);
       }
-      return _finishJob(outcomeForFailure(status), status, nowMs);
+      return _finishJob(TerminalOutcome::FAILED, status, nowMs);
     }
     _progress.effects |= effectFlag(EffectFlag::PARTIAL_WRITE);
     _lastWritePhase = write.phase;
     _lastWriteRegister = write.reg;
     _lastWriteChannel = write.channel;
     _appliedState = AppliedConfigState::APPLYING;
-    ++_jobStep;
     if (static_cast<uint8_t>(applyStep + 1U) >=
         configurationTransferCount(_configuredChannelCount())) {
       _appliedState = AppliedConfigState::APPLIED_SLEEPING;
@@ -819,86 +808,45 @@ Status LDC161x::_pollAcquire(uint64_t nowMs,
                              uint8_t& remainingTransfers,
                              uint32_t transferTimeoutMs) {
   while (_progress.active && remainingTransfers > 0U) {
-    if (_progress.phase == JobPhase::READ_STATUS_BEFORE) {
-      _progress.registerAddress = cmd::REG_STATUS;
-      _progress.channel = Channel::NONE;
-      uint16_t raw = 0;
-      Status status = _readRegister(cmd::REG_STATUS, raw, transferTimeoutMs);
-      --remainingTransfers;
-      ++_progress.completedTransfers;
-      if (!status.ok()) {
-        if (transferFailureMayHaveReachedDevice(status)) {
-          _progress.effects |= effectFlag(EffectFlag::READ_SIDE_EFFECTS);
-        }
-        return _finishJob(outcomeForFailure(status), status, nowMs);
-      }
+    uint16_t value = 0;
+    const Status status =
+        _readRegister(_progress.registerAddress, value, transferTimeoutMs);
+    --remainingTransfers;
+    ++_progress.completedTransfers;
+    if (status.ok() || transferFailureMayHaveReachedDevice(status)) {
       _progress.effects |= effectFlag(EffectFlag::READ_SIDE_EFFECTS);
-      _scratchStatusBefore = decodeDeviceStatus(raw);
-      _jobChannel = advanceAcquireChannel(_progress, Channel::NONE);
-      continue;
+    }
+    if (!status.ok()) {
+      return _finishJob(TerminalOutcome::FAILED, status, nowMs);
     }
 
-    if (_progress.phase == JobPhase::READ_DATA_MSB) {
-      _progress.registerAddress = cmd::regDataMsb(channelIndex(_jobChannel));
-      _progress.channel = _jobChannel;
-      uint16_t value = 0;
-      Status status =
-          _readRegister(cmd::regDataMsb(channelIndex(_jobChannel)), value,
-                        transferTimeoutMs);
-      --remainingTransfers;
-      ++_progress.completedTransfers;
-      if (!status.ok()) {
-        // STATUS-before already established aggregate destructive-read
-        // evidence before any DATAx_MSB attempt can be reached.
-        return _finishJob(outcomeForFailure(status), status, nowMs);
+    switch (_progress.phase) {
+      case JobPhase::READ_STATUS_BEFORE:
+        _scratchStatusBefore = decodeDeviceStatus(value);
+        advanceAcquireChannel(_progress);
+        break;
+      case JobPhase::READ_DATA_MSB:
+        _scratchMsb = value;
+        _progress.phase = JobPhase::READ_DATA_LSB;
+        _progress.registerAddress =
+            cmd::regDataLsb(channelIndex(_progress.channel));
+        break;
+      case JobPhase::READ_DATA_LSB: {
+        const uint8_t index = channelIndex(_progress.channel);
+        _scratchSamples[index] = decodeChannelSample(_scratchMsb, value);
+        _progress.completedChannels.bits |= static_cast<uint8_t>(1U << index);
+        advanceAcquireChannel(_progress);
+        break;
       }
-      _progress.effects |= effectFlag(EffectFlag::READ_SIDE_EFFECTS);
-      _scratchMsb = value;
-      _progress.phase = JobPhase::READ_DATA_LSB;
-      _progress.registerAddress = cmd::regDataLsb(channelIndex(_jobChannel));
-      continue;
-    }
-
-    if (_progress.phase == JobPhase::READ_DATA_LSB) {
-      _progress.registerAddress = cmd::regDataLsb(channelIndex(_jobChannel));
-      _progress.channel = _jobChannel;
-      uint16_t value = 0;
-      Status status =
-          _readRegister(cmd::regDataLsb(channelIndex(_jobChannel)), value,
-                        transferTimeoutMs);
-      --remainingTransfers;
-      ++_progress.completedTransfers;
-      if (!status.ok()) {
-        return _finishJob(outcomeForFailure(status), status, nowMs);
+      case JobPhase::READ_STATUS_AFTER:
+        _scratchStatusAfter = decodeDeviceStatus(value);
+        return _finishJob(TerminalOutcome::SUCCESS, Status::Ok(), nowMs);
+      default: {
+        const Status invalid =
+            Status::Error(Err::INVALID_PARAM, "Invalid acquisition phase");
+        return _finishJob(TerminalOutcome::FAILED, invalid, nowMs);
       }
-      const uint8_t index = channelIndex(_jobChannel);
-      _scratchSamples[index] = decodeChannelSample(_scratchMsb, value);
-      _scratchCompleted.bits |= static_cast<uint8_t>(1U << index);
-      _progress.completedChannels = _scratchCompleted;
-      _jobChannel = advanceAcquireChannel(_progress, _jobChannel);
-      continue;
     }
-
-    if (_progress.phase == JobPhase::READ_STATUS_AFTER) {
-      _progress.registerAddress = cmd::REG_STATUS;
-      _progress.channel = Channel::NONE;
-      uint16_t raw = 0;
-      Status status = _readRegister(cmd::REG_STATUS, raw, transferTimeoutMs);
-      --remainingTransfers;
-      ++_progress.completedTransfers;
-      if (!status.ok()) {
-        // STATUS-before already established aggregate destructive-read
-        // evidence before STATUS-after can be reached.
-        return _finishJob(outcomeForFailure(status), status, nowMs);
-      }
-      _progress.effects |= effectFlag(EffectFlag::READ_SIDE_EFFECTS);
-      _scratchStatusAfter = decodeDeviceStatus(raw);
-      return _finishJob(TerminalOutcome::SUCCESS, Status::Ok(), nowMs);
-    }
-
-    const Status invalid =
-        Status::Error(Err::INVALID_PARAM, "Invalid acquisition phase");
-    return _finishJob(TerminalOutcome::FAILED, invalid, nowMs);
   }
   return Status::Error(Err::IN_PROGRESS, "Operation in progress");
 }
@@ -912,41 +860,35 @@ Status LDC161x::_pollWake(uint64_t nowMs, uint8_t& remainingTransfers,
     return (step % 2U) == 0U ? cmd::regDataMsb(index) : cmd::regDataLsb(index);
   };
   while (_progress.active && remainingTransfers > 0U) {
-    if (_jobStep < drainReads) {
+    if (_progress.phase == JobPhase::DRAIN_STALE_DATA) {
       // Sleep cleared DATA but left UNREADCONVx set. A DATAx_MSB read clears
       // the flag; the chip is asleep, so no new conversion can set it again
       // before the CONFIG write below. Complete the pair because the LDC1612
       // bench showed zero low words on the first delayed read after an
       // MSB-only drain. The bench did not establish the internal cause.
-      const uint8_t reg = drainRegister(_jobStep);
-      _progress.phase = JobPhase::DRAIN_STALE_DATA;
-      _progress.registerAddress = reg;
-      _progress.channel = static_cast<Channel>(_jobStep / 2U);
       uint16_t discarded = 0;
-      Status status = _readRegister(reg, discarded, transferTimeoutMs);
+      const Status status =
+          _readRegister(_progress.registerAddress, discarded, transferTimeoutMs);
       --remainingTransfers;
       ++_progress.completedTransfers;
       if (!status.ok()) {
         if (transferFailureMayHaveReachedDevice(status)) {
           _progress.effects |= effectFlag(EffectFlag::READ_SIDE_EFFECTS);
         }
-        return _finishJob(outcomeForFailure(status), status, nowMs);
+        return _finishJob(TerminalOutcome::FAILED, status, nowMs);
       }
       _progress.effects |= effectFlag(EffectFlag::READ_SIDE_EFFECTS);
-      ++_jobStep;
-      const bool moreDrain = _jobStep < drainReads;
+      const uint8_t next = _progress.completedTransfers;
+      const bool moreDrain = next < drainReads;
       _progress.phase =
           moreDrain ? JobPhase::DRAIN_STALE_DATA : JobPhase::WRITE_FINAL_CONFIG;
       _progress.registerAddress =
-          moreDrain ? drainRegister(_jobStep) : cmd::REG_CONFIG;
+          moreDrain ? drainRegister(next) : cmd::REG_CONFIG;
       _progress.channel =
-          moreDrain ? static_cast<Channel>(_jobStep / 2U) : Channel::NONE;
+          moreDrain ? static_cast<Channel>(next / 2U) : Channel::NONE;
       continue;
     }
 
-    _progress.phase = JobPhase::WRITE_FINAL_CONFIG;
-    _progress.registerAddress = cmd::REG_CONFIG;
-    _progress.channel = Channel::NONE;
     Status status =
         _writeRegister(cmd::REG_CONFIG, buildConfigRegister(_config, false),
                        transferTimeoutMs);
@@ -959,12 +901,9 @@ Status LDC161x::_pollWake(uint64_t nowMs, uint8_t& remainingTransfers,
         _recordConfigFault(status, JobPhase::WRITE_FINAL_CONFIG,
                            cmd::REG_CONFIG, Channel::NONE, _progress.effects);
       }
-      return _finishJob(outcomeForFailure(status), status, nowMs);
+      return _finishJob(TerminalOutcome::FAILED, status, nowMs);
     }
     _progress.effects |= effectFlag(EffectFlag::PARTIAL_WRITE);
-    _lastWritePhase = JobPhase::WRITE_FINAL_CONFIG;
-    _lastWriteRegister = cmd::REG_CONFIG;
-    _lastWriteChannel = Channel::NONE;
     _appliedState = AppliedConfigState::APPLIED_ACTIVE;
     return _finishJob(TerminalOutcome::SUCCESS, Status::Ok(), nowMs);
   }
@@ -1086,15 +1025,12 @@ SampleBatch LDC161x::_buildAcquisition(uint64_t completedUptimeMs) const {
 
 void LDC161x::_clearActiveJob() {
   _progress = JobProgress{};
-  _jobStep = 0;
-  _jobChannel = Channel::NONE;
   _lastWritePhase = JobPhase::NONE;
   _lastWriteRegister = INVALID_REGISTER;
   _lastWriteChannel = Channel::NONE;
   _scratchMsb = 0;
   _scratchStatusBefore = DeviceStatus{};
   _scratchStatusAfter = DeviceStatus{};
-  _scratchCompleted = ChannelMask{};
   for (uint8_t index = 0; index < cmd::MAX_CHANNELS; ++index) {
     _scratchSamples[index] = ChannelSample{};
   }
