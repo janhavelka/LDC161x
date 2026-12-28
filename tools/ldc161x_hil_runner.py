@@ -726,8 +726,8 @@ SENSOR_CONDITION_PATTERNS = [
     for pattern in (
         r"\berr=1\b",
         r"\b(?:errUR|errOR|errWD|errAmp|ur|or|wd|ah|al|zc)=1\b",
-        # newer_pending= is not listed: it means a newer conversion completed
-        # after the coherent DATA read, which is reported evidence, not a fault.
+        # newer_pending= reports unread data at STATUS-after. It does not
+        # invalidate the captured pair or establish whether data was lost.
         r"\b(?:error|bounds_fail)=(?:0x0*[1-9a-f][0-9a-f]*|[1-9][0-9]*)\b",
     )
 ]

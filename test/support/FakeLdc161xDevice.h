@@ -20,11 +20,10 @@ namespace cmd = LDC161x::cmd;
 /// clears DATA and pending interrupt evidence but leaves UNREADCONVx set. Both
 /// match LDC1612 bench reads: STATUS 0x404C then 0x000C while active, 0x000C
 /// after sleep, and 0x0000 only after DATA0_MSB and DATA1_MSB reads.
-/// A DATAx_MSB read whose DATAx_LSB read has not followed leaves the channel's
-/// LSB pending. While it is pending, a conversion that overwrites an unread
-/// result clears the LSB. This models the LDC1612 bench result: MSB-only reads
-/// while asleep, then a wake and a read 0.3 s later, returned DATAx_LSB 0x0000;
-/// with MSB/LSB pairs, or with no reads while asleep, the LSB was intact.
+/// The fake models an unpaired MSB read by clearing the pending low word
+/// when an unread conversion is overwritten. This is a test assumption.
+/// On the LDC1612 bench, only the MSB-only drain preceded zero low words
+/// about 0.3 s after wake. The internal mechanism was unobserved.
 struct FakeLdc161xDevice {
   using Status = LDC161x::Status;
   using Err = LDC161x::Err;

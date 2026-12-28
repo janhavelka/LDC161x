@@ -130,11 +130,9 @@ enum class SampleQualityFlag : uint16_t {
   WATCHDOG = 1U << 4,           ///< DATA or STATUS watchdog fault attributed to this channel.
   AMPLITUDE_SUSPECT = 1U << 5,  ///< DATA/STATUS amplitude fault; sample is invalid.
   ZERO_COUNT = 1U << 6,         ///< STATUS zero-count was attributed to the channel.
-  NEWER_CONVERSION_PENDING = 1U << 7,  ///< STATUS-after UNREADCONVx: a newer conversion
-                                       ///< completed after the coherent DATAx_MSB/LSB
-                                       ///< read. It does not invalidate the sample and
-                                       ///< nothing was lost. An unread conversion
-                                       ///< overwritten before the read is not detected.
+  NEWER_CONVERSION_PENDING = 1U << 7,  ///< STATUS-after shows another unread result.
+                                       ///< This alone leaves sample validity unchanged
+                                       ///< and cannot establish whether data was lost.
   CONFIG_UNKNOWN = 1U << 8,     ///< Compatibility-only; never emitted. Use AppliedConfigState.
 };
 
@@ -175,10 +173,8 @@ struct SampleBatch {
   ChannelMask validChannels{};     ///< Fresh samples with no decoded range/silicon error.
   ChannelMask freshChannels{};     ///< Channels with pre-read unread evidence.
   ChannelMask errorChannels{};     ///< Channels with decoded error quality.
-  ChannelMask newerConversionPending{};  ///< STATUS-after UNREADCONVx: a newer conversion
-                                         ///< completed after the coherent DATAx_MSB/LSB
-                                         ///< read. Nothing was lost; an unread conversion
-                                         ///< overwritten before the read is not detected.
+  ChannelMask newerConversionPending{};  ///< Selected channels with UNREADCONVx set
+                                         ///< again at STATUS-after.
   DeviceStatus statusBefore{};     ///< STATUS captured before DATA reads.
   DeviceStatus statusAfter{};      ///< STATUS captured after DATA reads.
   ChannelSample channel[4]{};      ///< Fixed storage indexed by physical channel.
@@ -325,12 +321,13 @@ class LDC161x {
   /// de-asserts INTB; retain the returned snapshots if that evidence matters.
   /// STATUS reads do not clear UNREADCONVx; reading DATAx_MSB clears it for
   /// that channel, so channels outside the requested subset keep their unread
-  /// flags. newerConversionPending and NEWER_CONVERSION_PENDING mean that
-  /// STATUS-after shows UNREADCONVx for a channel the job just read: a newer
-  /// conversion completed after the coherent DATAx_MSB/LSB read and nothing
-  /// was lost. They cannot detect an unread conversion that was overwritten
-  /// before the read. After startWake(), a channel is fresh only once a
-  /// conversion on it has completed since wake.
+  /// flags. newerConversionPending and NEWER_CONVERSION_PENDING indicate that
+  /// a selected channel has unread data again at STATUS-after. This can happen
+  /// between the MSB and LSB reads without disturbing the latched pair. The
+  /// flag cannot tell how many results were overwritten, if any.
+  /// After startWake(), freshness requires a post-wake conversion reported
+  /// in STATUS-before. A conversion arriving before the MSB but after that
+  /// snapshot can be consumed without qualifying as fresh or pending.
   /// @param channels Nonempty subset of configured channels to read.
   /// @param operationId Nonzero caller correlation identity.
   /// @param deadlineMs Immutable absolute deadline on the owner timeline. The
@@ -372,8 +369,9 @@ class LDC161x {
   /// owner recovery. Performs zero I2C and preserves the supplied full status
   /// as provenance. An active job is cancelled and produces one CANCELLED
   /// terminal result that occupies a result slot and reserves its operation id
-  /// until takeResult() drains it, so drain results before starting recovery
-  /// work or the next start reports RESULT_QUEUE_FULL.
+  /// until takeResult() drains it. Recovery can start with a different id
+  /// while a slot remains free. A full queue blocks admission with
+  /// RESULT_QUEUE_FULL.
   /// @param reason Owner-observed cause retained as configuration-fault evidence.
   void invalidateAppliedState(const Status& reason);
 
@@ -409,8 +407,9 @@ class LDC161x {
   /// hardware is already APPLIED_SLEEPING this returns OK with no I2C. A
   /// failed write that may have reached the device leaves DIRTY with
   /// ConfigFault provenance. Sleep entry clears the DATA registers, error
-  /// conditions and pending interrupt state, which de-asserts INTB. It does
-  /// not clear UNREADCONVx: a flag set before sleep is still set while asleep.
+  /// conditions and pending interrupt state, which de-asserts INTB. Treat
+  /// UNREADCONVx as potentially stale. On the tested LDC1612, flags set
+  /// before sleep remained set while asleep.
   /// Read required DATA before sleeping. startWake() clears the stale flags
   /// before it wakes the chip. Direct calls use Config::i2cTimeoutMs and have
   /// no job deadline. The owner must enforce any whole-request deadline in its
@@ -422,11 +421,11 @@ class LDC161x {
   /// completed after wake. While the chip is still asleep, the job reads
   /// DATAx_MSB and then DATAx_LSB of every physical channel (CH0..CH1 on
   /// LDC1612, CH0..CH3 on LDC1614). The MSB read clears that channel's
-  /// UNREADCONVx flag, which sleep leaves set; the LSB read completes the
-  /// coherent pair. On an LDC1612 an MSB read without its LSB read left the
-  /// low word pending: once a later conversion had overwritten an unread
-  /// result, the next MSB/LSB pair returned DATAx_LSB = 0x0000. The values
-  /// read are the zeros left by sleep and are discarded. A final CONFIG write
+  /// UNREADCONVx flag if still set. The LSB read completes the
+  /// coherent pair. In two LDC1612 trials with an MSB-only drain, the first
+  /// delayed read after wake returned zero low words. The paired drain did
+  /// not show this pattern. The internal cause remains unknown.
+  /// The job discards the values read during sleep. A final CONFIG write
   /// then starts conversions. Maximum: 5 LDC1612 or 9 LDC1614 transfers.
   /// Requires APPLIED_SLEEPING; success leaves APPLIED_ACTIVE. A failed,
   /// cancelled or expired drain leaves the chip asleep and trusted. An

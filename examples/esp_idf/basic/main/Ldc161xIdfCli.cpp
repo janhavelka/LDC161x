@@ -3263,10 +3263,8 @@ void Ldc161xIdfCli::handleSessionOperationResult(
         withinBounds = frequency >= channelConfig.expectedSensorMinHz &&
                        frequency <= channelConfig.expectedSensorMaxHz;
       }
-      // newer_pending means a newer conversion completed after the coherent
-      // DATAx_MSB/LSB read. It is reported, but the sample read is current,
-      // nothing was lost and the sample is not rejected. It does not detect
-      // an unread conversion overwritten before the read.
+      // newer_pending reports unread data at STATUS-after. It does not
+      // invalidate the captured pair or establish whether data was lost.
       if (accepted &&
           (!selected || !valid || !fresh || error || !withinBounds)) {
         accepted = false;

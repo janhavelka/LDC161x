@@ -915,10 +915,9 @@ Status LDC161x::_pollWake(uint64_t nowMs, uint8_t& remainingTransfers,
     if (_jobStep < drainReads) {
       // Sleep cleared DATA but left UNREADCONVx set. A DATAx_MSB read clears
       // the flag; the chip is asleep, so no new conversion can set it again
-      // before the CONFIG write below. The matching DATAx_LSB read completes
-      // the pair: on an LDC1612 bench, an MSB read without its LSB read left
-      // the low word pending, and once a later conversion overwrote an unread
-      // result the next MSB/LSB pair returned DATAx_LSB = 0x0000.
+      // before the CONFIG write below. Complete the pair because the LDC1612
+      // bench showed zero low words on the first delayed read after an
+      // MSB-only drain. The bench did not establish the internal cause.
       const uint8_t reg = drainRegister(_jobStep);
       _progress.phase = JobPhase::DRAIN_STALE_DATA;
       _progress.registerAddress = reg;

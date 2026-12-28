@@ -343,7 +343,7 @@ while (device.resultAvailable()) {
 }
 LDC161x::Status st =
     device.startInitialize(newId, absoluteDeadlineMs);  // full identity + replay
-if (!st.ok()) {
+if (!st.inProgress()) {
   reportAdmissionFailure(st);
 }
 ```

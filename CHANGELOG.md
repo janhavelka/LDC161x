@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Corrected the recovery example to recognize `IN_PROGRESS` on admission.
+  Clarified when queued results block recovery, what a pending conversion
+  establishes and what the LDC1612 wake comparison measured.
 - Consolidated open findings and the [cached display reproduction](docs/VALIDATION_STATUS.md)
   in the validation guide. Both example CLIs still use the current profile
   when displaying a cached sample.
