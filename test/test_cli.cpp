@@ -995,9 +995,8 @@ void test_cli_samplerate_accepts_coherent_sample_with_newer_pending_evidence() {
   TEST_ASSERT_TRUE(device.bind(fixtureConfig(&fixture)).ok());
   initializeAndWake(cli, device, fixture);
 
-  // A conversion that completes after the DATA0 MSB/LSB read sets UNREADCONV0
-  // in STATUS-after. The pair already read is coherent and current, so the
-  // sample is reported as newer_pending and accepted.
+  // The fake injects after the LSB here. newer_pending only reports unread
+  // data again at STATUS-after and does not invalidate the captured pair.
   fixture.clearOutput();
   fixture.fake.clearIo();
   fixture.fake.injectConversion(0U, 0x01234567U);
@@ -1163,6 +1162,227 @@ void test_cli_session_cancel_and_deadline_keep_terminal_outcome() {
   TEST_ASSERT_FALSE(contains(fixture, "kind=ACQUIRE outcome=FAILED"));
 }
 
+void runCommand(ldc161x_cli::Cli& cli, CliFixture& fixture, const char* command) {
+  fixture.clearOutput();
+  cli.processCommand(command);
+  serviceToIdle(cli, fixture);
+}
+
+void checkDisplay(ldc161x_cli::Cli& cli, CliFixture& fixture,
+                  const char* command, const char* expected) {
+  const uint16_t before = fixture.fake.transferCalls;
+  runCommand(cli, fixture, command);
+  TEST_ASSERT_EQUAL_UINT16(before, fixture.fake.transferCalls);
+  TEST_ASSERT_TRUE_MESSAGE(contains(fixture, expected), fixture.output);
+}
+
+void checkCachedRead(ldc161x_cli::Cli& cli, CliFixture& fixture,
+                     const char* batch) {
+  checkDisplay(cli, fixture, "last", batch);
+  checkDisplay(cli, fixture, "last 0", batch);
+  checkDisplay(cli, fixture, "result", batch);
+  TEST_ASSERT_TRUE(contains(fixture, "kind=ACQUIRE outcome=SUCCESS"));
+}
+
+void checkProfileEdit(const char* edit, const char* newValues) {
+  CliFixture fixture;
+  LDC161x::LDC161x device;
+  ldc161x_cli::Cli cli(device, fixturePlatform(fixture));
+  TEST_ASSERT_TRUE(device.bind(fixtureConfig(&fixture)).ok());
+  initializeAndWake(cli, device, fixture);
+
+  char batch[768];
+  auto readAndCheck = [&](unsigned revision, const char* values) {
+    fixture.fake.injectConversion(0, 0x01234567U);
+    runCommand(cli, fixture, "read 0x01");
+    const int length = std::snprintf(
+        batch, sizeof(batch),
+        "batch type=SEQUENTIAL_READOUT selected=0x01 valid=0x01 fresh=0x01 "
+        "error=0x00 newer_pending=0x00 revision=%u completed_ms=%llu simultaneous=0\n"
+        "status_before=0x0048 observed=1 raw=0x0048 drdy=1 unread=0x01 "
+        "err_ch=255 ur=0 or=0 wd=0 ah=0 al=0 zc=0\n"
+        "status_after=0x0000 observed=1 raw=0x0000 drdy=0 unread=0x00 "
+        "err_ch=255 ur=0 or=0 wd=0 ah=0 al=0 zc=0\n"
+        "sample channel=0 msb=0x0123 lsb=0x4567 raw=0x1234567 raw28=0x1234567 "
+        "quality=0x0001 quality_names=FRESH frequency_hz=%s\n",
+        revision, static_cast<unsigned long long>(fixture.nowMs), values);
+    TEST_ASSERT_TRUE(length > 0 && static_cast<size_t>(length) < sizeof(batch));
+    TEST_ASSERT_TRUE_MESSAGE(contains(fixture, batch), fixture.output);
+    checkCachedRead(cli, fixture, batch);
+  };
+  readAndCheck(1, "3057777.691633 bounds=PASS");
+  runCommand(cli, fixture, "sleep");
+  checkDisplay(cli, fixture, edit, "outcome=STAGED");
+  checkCachedRead(cli, fixture, batch);
+  checkDisplay(cli, fixture, "profile discard", "outcome=DISCARDED");
+  checkCachedRead(cli, fixture, batch);
+  checkDisplay(cli, fixture, edit, "outcome=STAGED");
+  checkDisplay(cli, fixture, "profile commit confirm",
+               "profile_commit=COMMITTED config_revision=2");
+  TEST_ASSERT_EQUAL_UINT32(2U, device.configRevision());
+  checkCachedRead(cli, fixture, batch);
+
+  runCommand(cli, fixture, "apply");
+  checkDisplay(cli, fixture, "last", batch);
+  checkDisplay(cli, fixture, "result", "kind=APPLY_CONFIG outcome=SUCCESS");
+  TEST_ASSERT_FALSE(contains(fixture, "batch type="));
+  runCommand(cli, fixture, "wake");
+  checkDisplay(cli, fixture, "last", batch);
+  checkDisplay(cli, fixture, "result", "kind=WAKE outcome=SUCCESS");
+  TEST_ASSERT_FALSE(contains(fixture, "batch type="));
+  readAndCheck(2, newValues);
+}
+
+void test_cli_cached_frequency_survives_divider_change() {
+  checkProfileEdit("findiv 0 3", "4586666.537449 bounds=PASS");
+}
+
+void test_cli_cached_frequency_and_verdict_survive_divider_change() {
+  checkProfileEdit("findiv 0 4", "6115555.383265 bounds=OUT_OF_RANGE");
+}
+
+void test_cli_cached_verdict_survives_bounds_change() {
+  checkProfileEdit("sensorbounds 0 100000 3000000", "3057777.691633 bounds=OUT_OF_RANGE");
+}
+
+void test_cli_watch_keeps_deselected_channel_and_filtered_masks() {
+  CliFixture fixture;
+  fixture.useLdc1612 = true;
+  LDC161x::LDC161x device;
+  ldc161x_cli::Cli cli(device, fixturePlatform(fixture));
+  auto config = fixtureConfig(&fixture);
+  config.mode = LDC161x::OperatingMode::MULTI_CHANNEL_SEQUENTIAL;
+  config.activeChannel = LDC161x::Channel::NONE;
+  config.rrSequence = LDC161x::RRSequence::CH0_CH1;
+  config.channels = LDC161x::ChannelMask{0x03U};
+  config.channel[1] = config.channel[0];
+  TEST_ASSERT_TRUE(device.bind(config).ok());
+  initializeAndWake(cli, device, fixture);
+  fixture.fake.injectConversion(0, 0x01234567U);
+  fixture.fake.injectConversion(1, 0x01000000U);
+  runCommand(cli, fixture, "watch 0x03 1 0");
+  const char* ch1 =
+      "sample channel=1 msb=0x0100 lsb=0x0000 raw=0x1000000 raw28=0x1000000 "
+      "quality=0x0001 quality_names=FRESH frequency_hz=2687500.000000 bounds=PASS\n";
+  auto checkBoth = [&]() {
+    TEST_ASSERT_TRUE(contains(fixture, "selected=0x03 valid=0x03 fresh=0x03 "
+                                       "error=0x00 newer_pending=0x00 revision=1 "));
+    TEST_ASSERT_TRUE(contains(fixture, "sample channel=0 msb=0x0123 lsb=0x4567 "
+                                       "raw=0x1234567 raw28=0x1234567 quality=0x0001 "
+                                       "quality_names=FRESH frequency_hz=3057777.691633 bounds=PASS\n"));
+    TEST_ASSERT_TRUE_MESSAGE(contains(fixture, ch1), fixture.output);
+  };
+  auto checkHistory = [&]() {
+    checkDisplay(cli, fixture, "result", "kind=ACQUIRE outcome=SUCCESS");
+    checkBoth();
+    checkDisplay(cli, fixture, "last", "batch type=");
+    checkBoth();
+    checkDisplay(cli, fixture, "last 1", ch1);
+    TEST_ASSERT_TRUE(contains(fixture, "selected=0x02 valid=0x02 fresh=0x02 "
+                                       "error=0x00 newer_pending=0x00 revision=1 "));
+    TEST_ASSERT_FALSE(contains(fixture, "sample channel=0"));
+    checkDisplay(cli, fixture, "last 2", "usage: last [channel]");
+    checkDisplay(cli, fixture, "last 3", "usage: last [channel]");
+  };
+  checkBoth();
+  checkHistory();
+  runCommand(cli, fixture, "sleep");
+  checkDisplay(cli, fixture, "mode single 0", "outcome=STAGED");
+  checkDisplay(cli, fixture, "profile commit confirm",
+               "profile_commit=COMMITTED config_revision=2");
+  checkHistory();
+}
+
+void test_cli_cache_tracks_complete_reads_across_failure_and_rebind() {
+  CliFixture fixture;
+  LDC161x::LDC161x device;
+  ldc161x_cli::Cli cli(device, fixturePlatform(fixture));
+  auto checkEmpty = [&]() {
+    checkDisplay(cli, fixture, "last", "No cached sample batch");
+    checkDisplay(cli, fixture, "result", "No cached terminal result");
+  };
+  checkEmpty();
+  TEST_ASSERT_TRUE(device.bind(fixtureConfig(&fixture)).ok());
+  initializeAndWake(cli, device, fixture);
+  fixture.fake.injectConversion(0, 0x01234567U);
+  runCommand(cli, fixture, "read 0x01");
+  checkCachedRead(cli, fixture, "frequency_hz=3057777.691633 bounds=PASS");
+  checkDisplay(cli, fixture, "last 1", "Channel absent from cached batch");
+  fixture.fake.injectConversion(0, 0x01000000U);
+  runCommand(cli, fixture, "read 0x01");
+  const char* second = "raw28=0x1000000 quality=0x0001 quality_names=FRESH "
+                       "frequency_hz=2687500.000000 bounds=PASS";
+  checkCachedRead(cli, fixture, second);
+  TEST_ASSERT_TRUE(contains(fixture, "revision=1 "));
+
+  fixture.fake.injectConversion(0, 0x01234567U);
+  fixture.fake.failOnTransfer(fixture.fake.transferCalls + 3U,
+                              LDC161x::Status::Error(LDC161x::Err::I2C_ERROR, "LSB failed"));
+  runCommand(cli, fixture, "read 0x01");
+  checkDisplay(cli, fixture, "result", "kind=ACQUIRE outcome=FAILED");
+  TEST_ASSERT_TRUE(contains(fixture, "LSB failed"));
+  TEST_ASSERT_FALSE(contains(fixture, "batch type="));
+  checkDisplay(cli, fixture, "last", second);
+  checkDisplay(cli, fixture, "end", "command=end outcome=SUCCESS");
+  checkEmpty();
+  checkDisplay(cli, fixture, "bind", "command=bind outcome=SUCCESS");
+  TEST_ASSERT_EQUAL_UINT32(1U, device.configRevision());
+  checkEmpty();
+}
+
+void test_cli_complete_stale_and_faulted_batches_replace_history() {
+  CliFixture fixture;
+  LDC161x::LDC161x device;
+  ldc161x_cli::Cli cli(device, fixturePlatform(fixture));
+  TEST_ASSERT_TRUE(device.bind(fixtureConfig(&fixture)).ok());
+  initializeAndWake(cli, device, fixture);
+  fixture.fake.injectConversion(0, 0x01234567U);
+  runCommand(cli, fixture, "read 0x01");
+  runCommand(cli, fixture, "read 0x01");
+  checkCachedRead(cli, fixture, "quality_names=STALE frequency_hz=3057777.691633 bounds=PASS");
+  fixture.fake.injectConversion(0, 0x01000000U, LDC161x::cmd::MASK_DATA_ERR_WD);
+  runCommand(cli, fixture, "read 0x01");
+  const char* fault = "quality_names=FRESH|WATCHDOG frequency_hz=2687500.000000 bounds=PASS";
+  checkCachedRead(cli, fixture, fault);
+  runCommand(cli, fixture, "sleep");
+  checkDisplay(cli, fixture, "findiv 0 3", "outcome=STAGED");
+  checkDisplay(cli, fixture, "freq desired 0 0x1000000", "frequency_hz=2687500.000000 code=0");
+  checkDisplay(cli, fixture, "freq staged 0 0x1000000", "frequency_hz=4031250.000000 code=0");
+  checkDisplay(cli, fixture, "profile commit confirm", "profile_commit=COMMITTED");
+  checkCachedRead(cli, fixture, fault);
+}
+
+void test_cli_foreign_and_delayed_results_do_not_borrow_cached_values() {
+  CliFixture fixture;
+  LDC161x::LDC161x device;
+  ldc161x_cli::Cli cli(device, fixturePlatform(fixture));
+  auto config = fixtureConfig(&fixture);
+  TEST_ASSERT_TRUE(device.bind(config).ok());
+  initializeAndWake(cli, device, fixture);
+  fixture.fake.injectConversion(0, 0x01234567U);
+  runCommand(cli, fixture, "read 0x01");
+  fixture.clearOutput();
+  fixture.fake.injectConversion(0, 0x01000000U);
+  TEST_ASSERT_TRUE(device.startAcquire(config.channels, 99U, fixture.nowMs + 100U).inProgress());
+  serviceToIdle(cli, fixture);
+  TEST_ASSERT_TRUE(contains(fixture, "unmatched terminal result"));
+  TEST_ASSERT_TRUE(contains(fixture, "raw28=0x1000000"));
+  TEST_ASSERT_TRUE(contains(fixture, "frequency_hz=2687500.000000 bounds=PASS"));
+  checkCachedRead(cli, fixture, "frequency_hz=3057777.691633 bounds=PASS");
+
+  // Queue a correlated result, then change the profile before the CLI drains it.
+  fixture.clearOutput();
+  fixture.fake.injectConversion(0, 0x01000000U);
+  cli.processCommand("read 0x01");
+  TEST_ASSERT_TRUE(device.poll(++fixture.nowMs, 4U).ok());
+  TEST_ASSERT_TRUE(device.sleep().ok());
+  config.channel[0].finDivider = 3;
+  TEST_ASSERT_TRUE(device.updateDesiredConfig(config).ok());
+  cli.service();
+  TEST_ASSERT_TRUE(contains(fixture, "raw28=0x1000000"));
+  checkCachedRead(cli, fixture, "frequency_hz=unavailable bounds=UNKNOWN frequency_code=2");
+}
+
 void test_cli_nonacquisition_stress_preserves_last_batch_without_false_failure() {
   CliFixture fixture;
   LDC161x::LDC161x device;
@@ -1304,6 +1524,13 @@ void registerLdc161xCliTests() {
   RUN_TEST(test_cli_samplerate_owns_readiness_and_preserves_one_deadline);
   RUN_TEST(test_cli_samplerate_accepts_fresh_channel_before_scan_drdy);
   RUN_TEST(test_cli_session_cancel_and_deadline_keep_terminal_outcome);
+  RUN_TEST(test_cli_cached_frequency_survives_divider_change);
+  RUN_TEST(test_cli_cached_frequency_and_verdict_survive_divider_change);
+  RUN_TEST(test_cli_cached_verdict_survives_bounds_change);
+  RUN_TEST(test_cli_watch_keeps_deselected_channel_and_filtered_masks);
+  RUN_TEST(test_cli_cache_tracks_complete_reads_across_failure_and_rebind);
+  RUN_TEST(test_cli_complete_stale_and_faulted_batches_replace_history);
+  RUN_TEST(test_cli_foreign_and_delayed_results_do_not_borrow_cached_values);
   RUN_TEST(test_cli_nonacquisition_stress_preserves_last_batch_without_false_failure);
   RUN_TEST(test_cli_prompt_actions_and_parser_boundaries_are_exact_and_bus_silent);
 }

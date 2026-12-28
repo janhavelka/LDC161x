@@ -993,10 +993,11 @@ class ClassifierTests(unittest.TestCase):
             "error=0x00 newer_pending=0x00 revision=1 completed_ms=10 simultaneous=0\n"
             "status_before=0x0048 observed=1 raw=0x0048 drdy=1 unread=0x01 err_ch=255 ur=0 or=0 wd=0 ah=0 al=0 zc=0\n"
             "status_after=0x0000 observed=1 raw=0x0000 drdy=0 unread=0x00 err_ch=255 ur=0 or=0 wd=0 ah=0 al=0 zc=0\n"
-            "sample channel=0 msb=0x0001 lsb=0x0002 raw=0x0010002 raw28=0x0010002 "
-            "quality=0x0001 quality_names=FRESH frequency_hz=1000.0 bounds=PASS\n> "
+            "sample channel=0 msb=0x0123 lsb=0x4567 raw=0x1234567 raw28=0x1234567 "
+            "quality=0x0001 quality_names=FRESH frequency_hz=3057777.691633 bounds=PASS\n> "
         )
         outputs = {
+            "last": batch,
             "last 0": batch,
             "watch 0x01 2": async_output(
                 "watch", 20,
@@ -1012,6 +1013,13 @@ class ClassifierTests(unittest.TestCase):
             with self.subTest(command=command):
                 status, reason = runner.classify_command(command, output, False)
                 self.assertEqual("PASS", status, reason)
+
+        for invalid in (
+            batch.replace("3057777.691633 bounds=PASS", "unavailable bounds=UNKNOWN frequency_code=2"),
+            batch.replace("bounds=PASS", "bounds=OUT_OF_RANGE"),
+            batch.replace("quality_names=FRESH frequency_hz=3057777.691633", "quality_names=FRESH"),
+        ):
+            self.assertEqual("FAIL", runner.classify_command("last 0", invalid, False)[0])
 
     def test_counted_command_summaries_must_reconcile_with_request(self) -> None:
         cases = {
@@ -2325,8 +2333,8 @@ class SensorEvidenceAndMatrixTests(unittest.TestCase):
                 self.assertEqual("FAIL", runner.classify_command("read 1", candidate, False)[0])
 
     def test_read_accepts_newer_conversion_pending_after_coherent_read(self) -> None:
-        # STATUS-after shows UNREADCONV0 again: a newer conversion completed
-        # after the DATA0 MSB read. The sample read is current, not lost.
+        # STATUS-after shows UNREADCONV0 again. This says nothing about
+        # how many conversions occurred or whether any were lost.
         good = base_golden_outputs()["read 0x01"]
         pending = good.replace("newer_pending=0x00", "newer_pending=0x01").replace(
             "status_after=0x0000 observed=1 raw=0x0000 drdy=0 unread=0x00",
@@ -2368,9 +2376,8 @@ class SensorEvidenceAndMatrixTests(unittest.TestCase):
             self.assertEqual("FAIL", runner.classify_command("samplerate 0 2", candidate, False)[0])
 
     def test_samplerate_accepts_reported_newer_pending_on_coherent_sample(self) -> None:
-        # newer_pending=1 means a newer conversion completed after the DATA
-        # read; the sample itself is coherent and current, so it is not a
-        # rejection.
+        # newer_pending reports unread data again at STATUS-after. It cannot
+        # date a conversion relative to the LSB read.
         pending = samplerate_output().replace("newer_pending=0", "newer_pending=1")
         self.assertEqual("PASS", runner.classify_command("samplerate 0 2", pending, False)[0])
         for candidate in (pending.replace("error=0", "error=1"), pending.replace("fresh=1", "fresh=0"),

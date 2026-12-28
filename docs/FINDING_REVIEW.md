@@ -2,10 +2,10 @@
 
 Reviewed on 28 December 2026 against `main` at `0a06ca5`. The
 [open items](VALIDATION_STATUS.md#open-items) remain the action list.
-**One reproducible software defect remains among the reviewed findings.**
-It affects the history display in both examples. Two separate hardware
-questions remain open. No reviewed finding establishes a current core
-runtime defect.
+At that revision one reproducible software defect affected the history
+display in both examples. The [subsequent CLI correction](VALIDATION_STATUS.md#cached-sample-display)
+closes that finding. The two hardware questions remain open. No reviewed
+finding established a core runtime defect.
 
 The tables cover 67 numbered entries across five reviews, including
 duplicates. The [documentation corrections](https://github.com/janhavelka/LDC161x/commit/06d771fa52fe0d20cdc2cd3a82e5cbbfbf7d052b)
@@ -17,6 +17,8 @@ A narrowed claim retains only the part supported by the evidence.
 The review also covers the later corrections to those reports.
 
 ## Current findings
+
+The decisions below describe the review baseline at `0a06ca5`.
 
 | Source | Decision | Evidence and scope |
 | --- | --- | --- |

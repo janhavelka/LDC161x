@@ -1217,8 +1217,8 @@ def batch_evidence_failure(command: str, output: str, fixture: str) -> Optional[
             return "sample frequency is malformed"
         if not math.isfinite(frequency) or frequency < 0:
             return "sample frequency is not finite and nonnegative"
-        # Quality 0x80 (newer conversion pending after this coherent read) is
-        # allowed; every other bit except FRESH fails a sensor fixture.
+        # Quality 0x80 reports unread data again at STATUS-after. A sensor
+        # fixture requires FRESH and allows only this additional bit.
         if fixture != "no-sensor" and ((quality & ~0x80) != 1 or row.group(8).upper() != "PASS" or
                                         not 1000 <= frequency <= 10000000):
             return "sensor sample is stale, faulted, or outside configured bounds"
@@ -2071,8 +2071,7 @@ def command_semantic_failure(
         if canonical == "samplerate":
             if match.group(6) is None or match.group(7) is None:
                 return "samplerate readiness evidence is missing"
-            # newer_pending=1 means a newer conversion completed after the
-            # coherent DATA read; it is reported evidence, not a rejection reason.
+            # Unread data again at STATUS-after alone does not reject the pair.
             samples = list(re.finditer(
                 r"^samplerate_sample=(\d+) selected=1 valid=1 fresh=1 error=0 "
                 r"newer_pending=[01] within_bounds=1 frequency_hz=(\d+(?:\.\d+)?) code=0\s*$",

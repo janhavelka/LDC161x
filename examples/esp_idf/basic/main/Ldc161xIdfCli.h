@@ -243,6 +243,12 @@ class Ldc161xIdfCli {
     uint64_t startedMs = 0;
   };
 
+  struct BatchValues {
+    double frequencyHz[4]{};
+    bool withinBounds[4]{};
+    LDC161x::Status status[4]{};
+  };
+
   struct ChannelStats {
     uint32_t selected = 0;
     uint32_t valid = 0;
@@ -350,7 +356,7 @@ class Ldc161xIdfCli {
   void finishSession(const LDC161x::Status& status, const char* outcome);
   void printSessionSummary() const;
   void recordSessionFailure(const LDC161x::Status& status);
-  void recordBatchStats(const LDC161x::SampleBatch& batch);
+  void recordBatchStats();
   void recordLatency(uint64_t startedMs, uint64_t completedMs);
   void selfTestPass(const char* name);
   void selfTestFail(const char* name, const LDC161x::Status& status);
@@ -367,8 +373,11 @@ class Ldc161xIdfCli {
   I2cTransferStats transferStatsSinceBaseline() const;
   void printState() const;
   void printProgress() const;
-  void printResult(const LDC161x::OperationResult& result) const;
-  void printBatch(const LDC161x::SampleBatch& batch) const;
+  BatchValues calculateBatchValues(const LDC161x::SampleBatch& batch) const;
+  void printResult(const LDC161x::OperationResult& result,
+                   const BatchValues& values) const;
+  void printBatch(const LDC161x::SampleBatch& batch,
+                  const BatchValues& values) const;
   void printDeviceStatus(const LDC161x::DeviceStatus& status,
                          const char* label = "STATUS") const;
   void printConfigFault(const LDC161x::ConfigFault& fault) const;
@@ -387,6 +396,7 @@ class Ldc161xIdfCli {
   DiagnosticSession _session{};
   LDC161x::OperationResult _lastResult{};
   LDC161x::SampleBatch _lastBatch{};
+  BatchValues _lastValues{};
   bool _hasLastResult = false;
   bool _hasLastBatch = false;
   LDC161x::Config _stagedConfig{};

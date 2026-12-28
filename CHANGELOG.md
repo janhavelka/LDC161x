@@ -10,9 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Corrected the recovery example to recognize `IN_PROGRESS` on admission.
   Clarified when queued results block recovery, what a pending conversion
   establishes and what the LDC1612 wake comparison measured.
-- Consolidated open findings and the [cached display reproduction](docs/VALIDATION_STATUS.md)
-  in the validation guide. Both example CLIs still use the current profile
-  when displaying a cached sample.
+- Fixed [cached sample display](docs/VALIDATION_STATUS.md#cached-sample-display)
+  in both example CLIs. `last`, `last <channel>` and `result` preserve each
+  acquisition's frequency and bounds verdict across profile changes.
 - Reconciled the 20 dated records in the [bench evidence](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md).
   The register groups tests by topic and retains original report links,
   archive details and the limits of each claim.

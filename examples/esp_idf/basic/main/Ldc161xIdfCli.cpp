@@ -1395,7 +1395,35 @@ void Ldc161xIdfCli::printRegisterValue(uint8_t reg, uint16_t value,
   }
 }
 
-void Ldc161xIdfCli::printBatch(const LDC161x::SampleBatch& batch) const {
+Ldc161xIdfCli::BatchValues Ldc161xIdfCli::calculateBatchValues(
+    const LDC161x::SampleBatch& batch) const {
+  BatchValues values;
+  for (uint8_t index = 0; index < 4U; ++index) {
+    const auto channel = static_cast<LDC161x::Channel>(index);
+    if (!batch.selectedChannels.contains(channel)) continue;
+    if (!_device.isBound()) {
+      values.status[index] =
+          LDC161x::Status::Error(LDC161x::Err::NOT_BOUND, "Driver not bound");
+      continue;
+    }
+    if (_device.configRevision() != batch.configRevision) {
+      values.status[index] = LDC161x::Status::Error(
+          LDC161x::Err::INVALID_CONFIG, "Acquisition profile unavailable");
+      continue;
+    }
+    const auto& config = _device.config();
+    double& hz = values.frequencyHz[index];
+    values.status[index] = LDC161x::LDC161x::calculateSensorFrequencyHz(
+        config, channel, batch.channel[index].rawCount28, hz);
+    values.withinBounds[index] = values.status[index].ok() &&
+        hz >= config.channel[index].expectedSensorMinHz &&
+        hz <= config.channel[index].expectedSensorMaxHz;
+  }
+  return values;
+}
+
+void Ldc161xIdfCli::printBatch(
+    const LDC161x::SampleBatch& batch, const BatchValues& values) const {
   printf("batch type=SEQUENTIAL_READOUT selected=0x%02X valid=0x%02X fresh=0x%02X "
          "error=0x%02X newer_pending=0x%02X revision=%lu completed_ms=%" PRIu64
          " simultaneous=0\n",
@@ -1412,34 +1440,24 @@ void Ldc161xIdfCli::printBatch(const LDC161x::SampleBatch& batch) const {
     const uint8_t bit = static_cast<uint8_t>(1U << index);
     if ((batch.selectedChannels.bits & bit) == 0U) continue;
     const LDC161x::ChannelSample& sample = batch.channel[index];
-    double frequency = 0.0;
-    const LDC161x::Status frequencyStatus =
-        _device.isBound()
-            ? LDC161x::LDC161x::calculateSensorFrequencyHz(
-                  _device.config(), static_cast<LDC161x::Channel>(index),
-                  sample.rawCount28, frequency)
-            : LDC161x::Status::Error(LDC161x::Err::NOT_BOUND, "Driver not bound");
-    const bool withinBounds =
-        frequencyStatus.ok() && _device.isBound() &&
-        frequency >= _device.config().channel[index].expectedSensorMinHz &&
-        frequency <= _device.config().channel[index].expectedSensorMaxHz;
     printf("sample channel=%u msb=0x%04X lsb=0x%04X raw=0x%07lX raw28=0x%07lX "
            "quality=0x%04X quality_names=",
            static_cast<unsigned>(index), sample.rawDataMsb, sample.rawDataLsb,
            static_cast<unsigned long>(sample.rawCount28),
            static_cast<unsigned long>(sample.rawCount28), sample.quality);
     printQuality(sample.quality);
-    if (frequencyStatus.ok()) {
-      printf(" frequency_hz=%.6f bounds=%s\n", frequency,
-             withinBounds ? "PASS" : "OUT_OF_RANGE");
+    if (values.status[index].ok()) {
+      printf(" frequency_hz=%.6f bounds=%s\n", values.frequencyHz[index],
+             values.withinBounds[index] ? "PASS" : "OUT_OF_RANGE");
     } else {
       printf(" frequency_hz=unavailable bounds=UNKNOWN frequency_code=%u\n",
-             static_cast<unsigned>(frequencyStatus.code));
+             static_cast<unsigned>(values.status[index].code));
     }
   }
 }
 
-void Ldc161xIdfCli::printResult(const LDC161x::OperationResult& result) const {
+void Ldc161xIdfCli::printResult(
+    const LDC161x::OperationResult& result, const BatchValues& values) const {
   printf("Operation result: operation=%" PRIu64 " kind=%s outcome=%s effects=0x%02X "
          "effects_names=%s "
          "revision=%lu completed_ms=%" PRIu64 " phase=%s reg=0x%02X "
@@ -1456,7 +1474,7 @@ void Ldc161xIdfCli::printResult(const LDC161x::OperationResult& result) const {
          result.status.msg != nullptr ? result.status.msg : "");
   printStatus(result.status);
   printConfigFault(result.configFault);
-  if (result.hasSampleBatch) printBatch(result.sampleBatch);
+  if (result.hasSampleBatch) printBatch(result.sampleBatch, values);
 }
 
 PromptAction Ldc161xIdfCli::handleProfile(const ParsedLine& line) {
@@ -2124,7 +2142,8 @@ void Ldc161xIdfCli::recordLatency(uint64_t startedMs, uint64_t completedMs) {
   }
 }
 
-void Ldc161xIdfCli::recordBatchStats(const LDC161x::SampleBatch& batch) {
+void Ldc161xIdfCli::recordBatchStats() {
+  const auto& batch = _lastBatch;
   for (uint8_t index = 0; index < 4U; ++index) {
     const uint8_t bit = static_cast<uint8_t>(1U << index);
     if ((batch.selectedChannels.bits & bit) == 0U) continue;
@@ -2134,12 +2153,8 @@ void Ldc161xIdfCli::recordBatchStats(const LDC161x::SampleBatch& batch) {
     if ((batch.freshChannels.bits & bit) != 0U) ++stats.fresh;
     if ((batch.errorChannels.bits & bit) != 0U) ++stats.errors;
     if ((batch.newerConversionPending.bits & bit) != 0U) ++stats.newerPending;
-    if (!_device.isBound()) continue;
-    double frequency = 0.0;
-    const LDC161x::Status status = LDC161x::LDC161x::calculateSensorFrequencyHz(
-        _device.config(), static_cast<LDC161x::Channel>(index),
-        batch.channel[index].rawCount28, frequency);
-    if (!status.ok()) continue;
+    if (!_lastValues.status[index].ok()) continue;
+    const double frequency = _lastValues.frequencyHz[index];
     if (!stats.hasFrequency) {
       stats.minimumHz = frequency;
       stats.maximumHz = frequency;
@@ -2148,11 +2163,7 @@ void Ldc161xIdfCli::recordBatchStats(const LDC161x::SampleBatch& batch) {
       if (frequency < stats.minimumHz) stats.minimumHz = frequency;
       if (frequency > stats.maximumHz) stats.maximumHz = frequency;
     }
-    const LDC161x::ChannelConfig& config = _device.config().channel[index];
-    if (frequency < config.expectedSensorMinHz ||
-        frequency > config.expectedSensorMaxHz) {
-      ++stats.boundsFailures;
-    }
+    if (!_lastValues.withinBounds[index]) ++stats.boundsFailures;
   }
 }
 
@@ -3083,8 +3094,6 @@ void Ldc161xIdfCli::advanceSession(uint64_t now) {
 
 void Ldc161xIdfCli::handleSessionOperationResult(
     const LDC161x::OperationResult& result) {
-  _lastResult = result;
-  _hasLastResult = true;
   const bool terminalSuccess =
       result.outcome == LDC161x::TerminalOutcome::SUCCESS &&
       result.status.ok();
@@ -3106,16 +3115,12 @@ void Ldc161xIdfCli::handleSessionOperationResult(
       effectiveResult.outcome = LDC161x::TerminalOutcome::FAILED;
     }
     effectiveResult.status = effectiveStatus;
-    printResult(effectiveResult);
+    printResult(effectiveResult, _lastValues);
     if (result.outcome != LDC161x::TerminalOutcome::CANCELLED) {
       recordSessionFailure(effectiveStatus);
     }
-  } else if (result.hasSampleBatch) {
-    _lastBatch = result.sampleBatch;
-    _hasLastBatch = true;
-    if (_session.kind != SessionKind::SAMPLE_RATE) {
-      recordBatchStats(result.sampleBatch);
-    }
+  } else if (result.hasSampleBatch && _session.kind != SessionKind::SAMPLE_RATE) {
+    recordBatchStats();
   }
 
   if (_session.stopRequested ||
@@ -3249,19 +3254,13 @@ void Ldc161xIdfCli::handleSessionOperationResult(
         _session.phase = SessionPhase::SAMPLE_READY;
         return;
       }
-      recordBatchStats(batch);
-      const LDC161x::Status frequencyStatus =
-          LDC161x::LDC161x::calculateSensorFrequencyHz(
-              _device.config(), static_cast<LDC161x::Channel>(_session.channel),
-              batch.channel[_session.channel].rawCount28, frequency);
+      recordBatchStats();
+      frequency = _lastValues.frequencyHz[_session.channel];
+      withinBounds = _lastValues.withinBounds[_session.channel];
+      const auto& frequencyStatus = _lastValues.status[_session.channel];
       if (!frequencyStatus.ok()) {
         accepted = false;
         acceptance = frequencyStatus;
-      } else {
-        const LDC161x::ChannelConfig& channelConfig =
-            _device.config().channel[_session.channel];
-        withinBounds = frequency >= channelConfig.expectedSensorMinHz &&
-                       frequency <= channelConfig.expectedSensorMaxHz;
       }
       // newer_pending reports unread data at STATUS-after. It does not
       // invalidate the captured pair or establish whether data was lost.
@@ -3313,7 +3312,7 @@ void Ldc161xIdfCli::handleSessionOperationResult(
   if (success) ++_session.stats.passed;
   else ++_session.stats.failed;
   if (success && (_session.kind == SessionKind::WATCH || _verbose)) {
-    printBatch(result.sampleBatch);
+    printBatch(_lastBatch, _lastValues);
   }
   ++_session.index;
   _session.nextDueMs = nowMs() + _session.periodMs;
@@ -3322,18 +3321,21 @@ void Ldc161xIdfCli::handleSessionOperationResult(
 }
 
 void Ldc161xIdfCli::handleOperationResult(const LDC161x::OperationResult& result) {
+  // Only correlated results reach here. A result with a batch always owns
+  // the latest complete acquisition, even when its samples are stale or faulty.
+  _lastResult = result;
+  _hasLastResult = true;
+  if (result.hasSampleBatch) {
+    _lastBatch = result.sampleBatch;
+    _lastValues = calculateBatchValues(_lastBatch);
+    _hasLastBatch = true;
+  }
   if (_pending.owner == OperationOwner::SESSION) {
     handleSessionOperationResult(result);
     return;
   }
   const CommandId command = _pending.command;
-  _lastResult = result;
-  _hasLastResult = true;
-  if (result.hasSampleBatch) {
-    _lastBatch = result.sampleBatch;
-    _hasLastBatch = true;
-  }
-  printResult(result);
+  printResult(result, _lastValues);
   printf("CLI result: command=%s session=0 outcome=%s code=%u\n",
          commandName(command), outcomeName(result.outcome),
          static_cast<unsigned>(result.status.code));
@@ -3357,7 +3359,7 @@ void Ldc161xIdfCli::drainResults() {
                " kind=%s expected_operation=%" PRIu64 " expected_kind=%s",
                result.operationId, jobName(result.kind), _pending.id,
                jobName(_pending.kind));
-      printResult(result);
+      printResult(result, calculateBatchValues(result.sampleBatch));
       continue;
     }
     handleOperationResult(result);
@@ -3545,6 +3547,7 @@ PromptAction Ldc161xIdfCli::handleCommand(CommandId id, const ParsedLine& line) 
     _pending = PendingOperation{};
     _lastResult = LDC161x::OperationResult{};
     _lastBatch = LDC161x::SampleBatch{};
+    _lastValues = BatchValues{};
     _hasLastResult = false;
     _hasLastBatch = false;
     _stagedInitialized = false;
@@ -3653,7 +3656,7 @@ PromptAction Ldc161xIdfCli::handleCommand(CommandId id, const ParsedLine& line) 
       printStatus(LDC161x::Status::Error(LDC161x::Err::RESULT_NOT_READY,
                                          "No cached terminal result"));
     } else {
-      printResult(_lastResult);
+      printResult(_lastResult, _lastValues);
     }
     return promptActionForCurrentState();
   }
@@ -3775,7 +3778,7 @@ PromptAction Ldc161xIdfCli::handleCommand(CommandId id, const ParsedLine& line) 
       return promptActionForCurrentState();
     }
     if (line.argc == 1U) {
-      printBatch(_lastBatch);
+      printBatch(_lastBatch, _lastValues);
       return promptActionForCurrentState();
     }
     if (!parseUnsigned(line.argv[1], 3U, value) ||
@@ -3795,7 +3798,7 @@ PromptAction Ldc161xIdfCli::handleCommand(CommandId id, const ParsedLine& line) 
       one.freshChannels.bits &= bit;
       one.errorChannels.bits &= bit;
       one.newerConversionPending.bits &= bit;
-      printBatch(one);
+      printBatch(one, _lastValues);
     }
     return promptActionForCurrentState();
   }

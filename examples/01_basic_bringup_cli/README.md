@@ -148,9 +148,12 @@ the LSB read or count overwritten results.
 Acquisition output explicitly says `SEQUENTIAL_READOUT`, includes both STATUS
 snapshots and all masks, and never claims simultaneous samples.
 
-After a profile commit, `last` and `last 0` can display the cached raw
-count using the new profile's frequency calculation or bounds. Save the
-original reading or acquire again after replay. See the [functional audit](../../docs/VALIDATION_STATUS.md#cached-sample-display).
+`last` and `last <channel>` retain the most recent complete batch with its
+original frequency and bounds verdict, even after a profile commit or a
+failed read. `result` shows the latest job and only that job's batch.
+These [cached displays](../../docs/VALIDATION_STATUS.md#cached-sample-display)
+use no I2C. `end` clears both caches. Use `freq desired` or `freq staged`
+to evaluate a count against a different profile.
 
 The serial loop reads at most 32 characters and accepts at most one complete
 command per pass. A prompt is printed only after immediate work or a scheduled

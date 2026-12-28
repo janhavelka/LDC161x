@@ -3,13 +3,12 @@
 ## Open items
 
 The [finding-by-finding review](https://github.com/janhavelka/LDC161x/blob/main/docs/FINDING_REVIEW.md)
-explains which earlier claims were fixed, narrowed or rejected. The only
-reproduced software defect still open from these reviews is in the example
-display. R1 and R2 require separate hardware evidence.
+explains which earlier claims were fixed, narrowed or rejected. The
+[cached sample display](#cached-sample-display) defect is fixed in both
+examples. R1 and R2 require separate hardware evidence.
 
 | Item | Status | Next step |
 | --- | --- | --- |
-| [Cached sample display](#cached-sample-display) | Confirmed in both example CLIs on the host | Keep the acquisition profile with each cached reading or mark derived values unavailable. |
 | [R2, F1 combined reads](#f1-combined-read-failures) | Two historical failures with unresolved causes | Repeat both sequences on current firmware with bus and rail captures. |
 | [R1, product qualification](#hardware-evidence-still-required) | Open for the deployment board and image | Run the [HIL procedure](HIL_VALIDATION.md) with the actual sensors, wiring and backend. |
 
@@ -17,75 +16,6 @@ The [bench evidence](https://github.com/janhavelka/LDC161x/blob/main/docs/report
 See [hardware coverage](#reported-hardware-evidence) for the limits of
 those results and [software checks](#required-software-checks) for the host
 and build procedures.
-
-<a name="cached-sample-display"></a>
-
-### Cached sample display
-
-**Low severity.** After a profile commit, `last` and `last 0` can display a different
-frequency or range verdict for an old sample. The batch still shows its
-original revision, raw count and quality. Until this is fixed, save the
-original reading or acquire a new batch after applying the new profile.
-
-Both [Arduino](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/common/Ldc161xCli.cpp#L3297-L3304) and
-[ESP-IDF](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/esp_idf/basic/main/Ldc161xIdfCli.cpp#L3331-L3338)
-cache the batch. The [Arduino commit](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/common/Ldc161xCli.cpp#L1479-L1492)
-and [ESP-IDF commit](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/esp_idf/basic/main/Ldc161xIdfCli.cpp#L1513-L1526)
-update the desired configuration. Both renderers use `_device.config()` for
-frequency and bounds when printing the cache. See
-[Arduino `printBatch`](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/common/Ldc161xCli.cpp#L1364-L1405) and
-[ESP-IDF `printBatch`](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/esp_idf/basic/main/Ldc161xIdfCli.cpp#L1398-L1439).
-
-#### Reproduction
-
-1. Start a fresh LDC1614 fixture per edit. Bind `fixtureConfig(&fixture)` with CH0,
-   the 43 MHz internal reference, FIN and reference dividers of 2 and a
-   100,000–5,000,000 Hz range. Run `init` and `wake`. Service each job to completion.
-2. Inject `fixture.fake.injectConversion(0, 0x01234567U)`, run `read 0x01`
-   and check `last`. Run `sleep`, stage one edit below and check `last 0`.
-3. Run `profile commit confirm`, then `last` and `last 0` without a new read.
-   The desired revision becomes 2. The cached revision stays 1, raw data
-   stays `0x1234567` and quality stays `FRESH`. Neither display command
-   calls the transport.
-
-| Profile state | Displayed frequency (Hz) | Range |
-| --- | ---: | --- |
-| Original or staged only | 3057777.691633 | `PASS` |
-| Committed `findiv 0 3` | 4586666.537449 | `PASS` |
-| Committed `findiv 0 4` | 6115555.383265 | `OUT_OF_RANGE` |
-| Committed `sensorbounds 0 100000 3000000` | 3057777.691633 | `OUT_OF_RANGE` |
-
-The divider of 3 changes frequency alone. The bounds-only edit isolates the
-verdict change without changing frequency.
-
-**Proposed fix and regression coverage.** Cache the original derived values
-or the inputs needed to compute them. If that context is missing, mark the
-affected fields unavailable. On both CLIs, exercise both display commands
-before and after each commit. Assert stable raw data, quality and revision,
-and historical or unavailable derived values. Check that the next acquisition
-after replay uses the new configuration.
-
-#### Audit scope
-
-The [25 December 2026 review](https://github.com/janhavelka/LDC161x/blob/4a86966177b8ea29a9efa0b8b38124122328a456/docs/functional-audit-2026-12-25.md)
-of [`4ba038c`](https://github.com/janhavelka/LDC161x/commit/4ba038c389a64cb98ceb7a48be014632b926d10c)
-identified **one open defect in both example CLIs**. A host retest on
-26 December at [`3dc6dc0`](https://github.com/janhavelka/LDC161x/commit/3dc6dc03677747fafe1234c97772eac1f5d328ae)
-reproduced it in the Arduino and native ESP-IDF implementations.
-
-The original review covered core configuration, mode masks, replay bounds,
-deadlines, cancellation, acquisition status and quality, diagnostics, helper
-arithmetic and CLI batch handling. It exercised the Arduino CLI on the host
-and inspected the ESP-IDF path. The retest used g++ in C++17 mode, the
-unchanged core and each CLI with the behavioral fake and configuration from
-[the CLI tests](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/test/test_cli.cpp). The two host runs produced identical
-sample output. These checks cover the example display logic. They do not
-establish a physical conversion error or exhaust all driver paths.
-
-On 28 December, a C++17 host retest at `0a06ca5` reproduced every row
-above in both CLIs with both display commands. After replay and a new
-acquisition of the same injected count, both displays correctly showed
-revision 2 and its derived values.
 
 <a name="f1-combined-read-failures"></a>
 
@@ -110,6 +40,100 @@ each event, check the wiring and distinguish controller state from device
 state. Demonstrate bounded recovery through identity, replay and readback.
 If a software defect is confirmed, add a native regression test, fix it
 and repeat the physical test.
+
+<a name="cached-sample-display"></a>
+
+## Cached sample display
+
+**Fixed in both example CLIs.** Each complete acquisition now retains the
+checked frequency and inclusive bounds verdict per selected channel.
+`last`, `last <channel>` and any `result` containing that batch show the
+same values without I2C. A later job replaces `result`. Only a new
+complete acquisition replaces `last`, including a stale or faulty batch.
+`end` clears both caches. If the acquisition profile is already unavailable
+at capture, the row reports `unavailable`, `UNKNOWN` and the error code.
+
+### Reproduction
+
+The following low-severity behavior was reproduced **before the fix**.
+Both [Arduino](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/common/Ldc161xCli.cpp#L3297-L3304) and
+[ESP-IDF](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/esp_idf/basic/main/Ldc161xIdfCli.cpp#L3331-L3338)
+cached the batch. The [Arduino commit](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/common/Ldc161xCli.cpp#L1479-L1492)
+and [ESP-IDF commit](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/esp_idf/basic/main/Ldc161xIdfCli.cpp#L1513-L1526)
+updated the desired configuration. Both renderers used `_device.config()` for
+frequency and bounds when printing the cache. See
+[Arduino `printBatch`](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/common/Ldc161xCli.cpp#L1364-L1405) and
+[ESP-IDF `printBatch`](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/examples/esp_idf/basic/main/Ldc161xIdfCli.cpp#L1398-L1439).
+
+1. Start a fresh LDC1614 fixture per edit. Bind `fixtureConfig(&fixture)` with CH0,
+   the 43 MHz internal reference, FIN and reference dividers of 2 and a
+   100,000–5,000,000 Hz range. Run `init` and `wake`. Service each job to completion.
+2. Inject `fixture.fake.injectConversion(0, 0x01234567U)`, run `read 0x01`
+   and check `last`. Run `sleep`, stage one edit below and check `last 0`.
+3. Run `profile commit confirm`, then `last` and `last 0` without a new read.
+   The desired revision becomes 2. The cached revision stays 1, raw data
+   stays `0x1234567` and quality stays `FRESH`. Neither display command
+   calls the transport.
+
+| Profile state | Displayed frequency (Hz) | Range |
+| --- | ---: | --- |
+| Original or staged only | 3057777.691633 | `PASS` |
+| Committed `findiv 0 3` | 4586666.537449 | `PASS` |
+| Committed `findiv 0 4` | 6115555.383265 | `OUT_OF_RANGE` |
+| Committed `sensorbounds 0 100000 3000000` | 3057777.691633 | `OUT_OF_RANGE` |
+
+The divider of 3 changes frequency alone. The bounds-only edit isolates the
+verdict change without changing frequency.
+
+### Audit scope
+
+The [25 December 2026 review](https://github.com/janhavelka/LDC161x/blob/4a86966177b8ea29a9efa0b8b38124122328a456/docs/functional-audit-2026-12-25.md)
+of [`4ba038c`](https://github.com/janhavelka/LDC161x/commit/4ba038c389a64cb98ceb7a48be014632b926d10c)
+identified **one open defect in both example CLIs**. A host retest on
+26 December at [`3dc6dc0`](https://github.com/janhavelka/LDC161x/commit/3dc6dc03677747fafe1234c97772eac1f5d328ae)
+reproduced it in the Arduino and native ESP-IDF implementations.
+
+The original review covered core configuration, mode masks, replay bounds,
+deadlines, cancellation, acquisition status and quality, diagnostics, helper
+arithmetic and CLI batch handling. It exercised the Arduino CLI on the host
+and inspected the ESP-IDF path. The retest used g++ in C++17 mode, the
+unchanged core and each CLI with the behavioral fake and configuration from
+[the CLI tests](https://github.com/janhavelka/LDC161x/blob/25ee45751070c3b50281a925aad5df8160663613/test/test_cli.cpp). The two host runs produced identical
+sample output. These checks cover the example display logic. They do not
+establish a physical conversion error or exhaust all driver paths.
+
+On 28 December, a C++17 host retest at `0a06ca5` reproduced every row
+above in both CLIs with both display commands. After replay and a new
+acquisition of the same injected count, both displays correctly showed
+revision 2 and its derived values.
+
+### Regression results
+
+At `2d7d349`, `last`, `last 0` and `result` reproduced the table above.
+After the fix, `last` kept the revision-1 reading at `3057777.691633` Hz and
+`PASS` through staging, discard, commit, apply and wake. The edited values
+appeared on the next revision-2 read. An LDC1612 watch followed by
+`mode single 0` and commit kept CH1 at `2687500.000000` Hz and `PASS`.
+The original CLI printed `unavailable` and code 3 for CH1.
+
+The Unity fixture in `test/test_cli.cpp` ran separately against each CLI
+on Windows with MinGW g++ 15.2.0. Six of 27 CLI tests failed against the
+original sources. All 27 passed on each corrected implementation. Both
+classes grew from 1160 to 1264 bytes on this host ABI (2048-byte limit).
+These are host results only.
+
+For this check, temporary copies of `test_cli.cpp` supplied empty
+`setUp` and `tearDown` functions and a Unity main calling
+`registerLdc161xCliTests()` between `UNITY_BEGIN()` and `UNITY_END()`.
+The IDF copy substituted the IDF header, namespace `ldc161x_idf_cli`
+and class `Ldc161xIdfCli`. Each main also printed the class size.
+The two compilations used the following inputs, with fixed build date
+and time definitions for the version test.
+
+```text
+g++ -std=c++17 -I. -Iinclude -I.pio/libdeps/native/Unity/src -DLDC161X_BUILD_DATE='"2026-12-28"' -DLDC161X_BUILD_TIME='"12:00:00"' arduino.cpp examples/common/Ldc161xCli.cpp src/LDC161x.cpp .pio/libdeps/native/Unity/src/unity.c -o arduino.exe
+g++ -std=c++17 -I. -Iinclude -I.pio/libdeps/native/Unity/src -DLDC161X_BUILD_DATE='"2026-12-28"' -DLDC161X_BUILD_TIME='"12:00:00"' idf.cpp examples/esp_idf/basic/main/Ldc161xIdfCli.cpp src/LDC161x.cpp .pio/libdeps/native/Unity/src/unity.c -o idf.exe
+```
 
 <a name="reported-hardware-evidence"></a>
 

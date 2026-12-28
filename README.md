@@ -425,10 +425,10 @@ host-only manifest checks their command tables, aligned 32-column ANSI help,
 safety confirmations, stable evidence records, and key output fields for exact
 parity of the checked fields.
 
-**Known issue in both CLIs.** After a profile commit, `last` can show an
-old batch with a frequency or range verdict computed from the new profile.
-Save the original result or read a fresh batch after replay. See the
-[host reproduction](docs/VALIDATION_STATUS.md).
+`last` and `last <channel>` keep the frequency and bounds verdict from the
+most recent complete acquisition across profile changes. `result` shows the
+latest job and includes a batch only when that job produced one. These
+[cached displays](docs/VALIDATION_STATUS.md#cached-sample-display) use no I2C.
 
 Commands cover lifecycle/jobs, complete desired configuration, acquisition and
 cached batches, STATUS/INTB/SD visibility, every persistent configuration
@@ -505,7 +505,7 @@ ignored; edit the source Markdown or public headers, never generated HTML.
 ## Hardware evidence
 
 See [findings and validation status](docs/VALIDATION_STATUS.md)
-for the open CLI issue, unresolved F1 read failures and product qualification
+for the unresolved F1 read failures and product qualification
 requirements. The [bench register](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md) covers F1 (ESP32-S2, LDC1614
 without sensors) and F2 (ESP32-S3, LDC1612 with two coils). It separates
 rechecked raw files from results available only as bench summaries.

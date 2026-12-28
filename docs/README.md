@@ -15,7 +15,7 @@ cited hardware evidence and vendor references. Start with the repository
   timing correction, local builds, bring-up and failure diagnosis.
 - [HIL validation](HIL_VALIDATION.md) - hardware-in-the-loop procedure and evidence matrix.
 - [Findings and validation status](VALIDATION_STATUS.md) - open items,
-  [CLI reproduction](VALIDATION_STATUS.md#cached-sample-display), software
+  [CLI cache fix and reproduction](VALIDATION_STATUS.md#cached-sample-display), software
   checks, hardware coverage and qualification requirements.
 - [Audit decisions by finding](https://github.com/janhavelka/LDC161x/blob/main/docs/FINDING_REVIEW.md) - evidence for each decision, including
   corrected interpretations and duplicate findings.

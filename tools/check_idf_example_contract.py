@@ -346,8 +346,12 @@ def main() -> int:
                 "Arduino/native help description differs for "
                 f"{arduino_spec.canonical!r}"
             )
-    for method_name in ("advanceVerifySession", "handleSessionOperationResult",
-                        "advanceSamplingSession", "scheduleSessionAcquire"):
+    for method_name in (
+        "advanceVerifySession", "advanceSamplingSession", "scheduleSessionAcquire",
+        "drainResults", "handleOperationResult", "handleSessionOperationResult",
+        "calculateBatchValues", "recordBatchStats", "printBatch", "printResult",
+        "handleCommand",
+    ):
         arduino_method = method_body(
             arduino_cli_text, "Cli", method_name
         ).replace("Cli::", "Ldc161xIdfCli::")

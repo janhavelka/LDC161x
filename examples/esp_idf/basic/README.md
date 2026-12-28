@@ -117,9 +117,12 @@ UART0. Test startup with your console and host behavior. The [boot-console
 comparison](https://github.com/janhavelka/LDC161x/blob/main/docs/reports/README.md#console-startup)
 used the Arduino example.
 
-After a profile commit, `last` and `last 0` can recompute cached frequency
-and bounds from the new profile. Save the original reading or acquire
-again after replay. See the [functional audit](../../../docs/VALIDATION_STATUS.md#cached-sample-display).
+`last` and `last <channel>` retain the most recent complete batch with its
+original frequency and bounds verdict, even after a profile commit or a
+failed read. `result` shows the latest job and only that job's batch.
+These [cached displays](../../../docs/VALIDATION_STATUS.md#cached-sample-display)
+use no I2C. `end` clears both caches. Use `freq desired` or `freq staged`
+to evaluate a count against a different profile.
 
 One `PromptAction` owns the terminal prompt. Immediate commands print one
 prompt on return; asynchronous work defers it until the exact operation ID,
